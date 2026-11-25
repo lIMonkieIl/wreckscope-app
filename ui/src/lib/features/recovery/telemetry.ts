@@ -1,6 +1,8 @@
 export type SpeedUnit = 'km/h' | 'mph';
 export type DisplayMode = 'system' | 'light' | 'dark';
 export type DashboardView = 'race' | 'recovery';
+/** Shell layout: classic recovery console vs Dev telemetry dump. Separate from View. */
+export type DashboardLayout = 'classic' | 'dev';
 export type CarState = 'moving' | 'slow' | 'caution' | 'alert' | 'out';
 
 export interface DetectionSettings {
@@ -15,6 +17,8 @@ export interface DetectionSettings {
 	mode: DisplayMode;
 	/** race | recovery (PC + LAN). */
 	view: DashboardView;
+	/** classic | dev — shell layout (PC + LAN). */
+	layout?: DashboardLayout;
 	setupCompleted?: boolean;
 	telemetryConfigPath?: string;
 }

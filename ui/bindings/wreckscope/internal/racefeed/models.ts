@@ -276,6 +276,11 @@ export interface Settings {
      * race | recovery
      */
     "view": string;
+
+    /**
+     * classic | dev
+     */
+    "layout": string;
     "telemetryConfigPath"?: string;
     "setupCompleted": boolean;
 }

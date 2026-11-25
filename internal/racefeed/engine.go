@@ -24,6 +24,7 @@ type Settings struct {
 	Theme               string `json:"theme"`
 	Mode                string `json:"mode"` // system | light | dark
 	View                string `json:"view"` // race | recovery
+	Layout              string `json:"layout"` // classic | dev
 	TelemetryConfigPath string `json:"telemetryConfigPath,omitempty"`
 	SetupCompleted      bool   `json:"setupCompleted"`
 }
@@ -84,6 +85,7 @@ func defaultSettings() Settings {
 		Theme:     "wreckscope",
 		Mode:      "system",
 		View:      "recovery",
+		Layout:    "classic",
 	}
 }
 
@@ -171,6 +173,22 @@ func normalizeView(view, fallback string) string {
 	return "recovery"
 }
 
+func normalizeLayout(layout, fallback string) string {
+	switch layout {
+	case "classic", "dev":
+		return layout
+	case "carboard": // legacy alias from first prototype
+		return "dev"
+	}
+	switch fallback {
+	case "classic", "dev":
+		return fallback
+	case "carboard":
+		return "dev"
+	}
+	return "classic"
+}
+
 // ApplySettings updates settings only after persist succeeds (when set).
 func (e *Engine) ApplySettings(s Settings, persist func(Settings) error) (Settings, error) {
 	e.mu.Lock()
@@ -180,6 +198,7 @@ func (e *Engine) ApplySettings(s Settings, persist func(Settings) error) (Settin
 	}
 	s.Theme, s.Mode = normalizeAppearance(s.Theme, s.Mode, e.settings.Theme, e.settings.Mode)
 	s.View = normalizeView(s.View, e.settings.View)
+	s.Layout = normalizeLayout(s.Layout, e.settings.Layout)
 	s.Settings = e.detector.Settings(s.Settings)
 	if persist != nil {
 		if err := persist(s); err != nil {

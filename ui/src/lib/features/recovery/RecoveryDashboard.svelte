@@ -56,6 +56,7 @@
 		type UpdateHeaderPhase,
 	} from './UpdateHeaderControls.svelte';
 	import type {
+		DashboardLayout,
 		DashboardView,
 		DetectionSettings,
 		DisplayMode,
@@ -63,6 +64,7 @@
 		Standing,
 		TelemetrySnapshot,
 	} from './telemetry';
+	import DevLayout from './DevLayout.svelte';
 
 	type DockDrag = { id: number; start: number; size: number; span: number };
 	const defaults: DetectionSettings = {
@@ -76,16 +78,23 @@
 		theme: 'wreckscope',
 		mode: 'system',
 		view: 'recovery',
+		layout: 'classic',
 	};
 
 	function normalizeView(value?: string): DashboardView {
 		return value === 'race' ? 'race' : 'recovery';
 	}
 
+	function normalizeLayout(value?: string): DashboardLayout {
+		// Accept legacy "carboard" from first prototype.
+		return value === 'dev' || value === 'carboard' ? 'dev' : 'classic';
+	}
+
 	function withNormalizedSettings(settings: DetectionSettings): DetectionSettings {
 		return {
 			...settings,
 			view: normalizeView(settings.view),
+			layout: normalizeLayout(settings.layout),
 			theme: settings.theme || defaults.theme,
 			mode: (settings.mode || defaults.mode) as DisplayMode,
 		};
@@ -102,7 +111,8 @@
 			Boolean(a.drawTrackOutline) === Boolean(b.drawTrackOutline) &&
 			a.theme === b.theme &&
 			a.mode === b.mode &&
-			normalizeView(a.view) === normalizeView(b.view)
+			normalizeView(a.view) === normalizeView(b.view) &&
+			normalizeLayout(a.layout) === normalizeLayout(b.layout)
 		);
 	}
 
@@ -247,6 +257,7 @@
 	let dashSmoked = $derived(phoneVeil || configSmoke);
 	let configSectionEl: HTMLElement | undefined = $state();
 	let raceView = $derived(normalizeView(liveSettings.view) === 'race');
+	let devLayout = $derived(normalizeLayout(liveSettings.layout) === 'dev');
 	let systemDark = $state(
 		typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)').matches : true,
 	);
@@ -282,9 +293,29 @@
 			),
 	);
 	let alerts = $derived(incidents.filter((c) => c.state === 'alert').length);
+	let cautions = $derived(incidents.filter((c) => c.state === 'caution').length);
 	let race = $derived(snapshot.race);
 	let carsBySlot = $derived(new Map(snapshot.cars.map((car) => [car.slot, car])));
 	let standings = $derived<Standing[]>(snapshot.standings ?? snapshot.cars);
+	let localCar = $derived(
+		snapshot.localSlot != null ? carsBySlot.get(snapshot.localSlot) : undefined,
+	);
+	let localStanding = $derived(
+		snapshot.localSlot != null
+			? standings.find((s) => s.slot === snapshot.localSlot)
+			: undefined,
+	);
+	let connectionLabel = $derived(
+		snapshot.mode === 'demo'
+			? 'Demo'
+			: snapshot.connection === 'live'
+				? 'Live'
+				: snapshot.connection === 'stale'
+					? 'Feed lost'
+					: snapshot.connection === 'offline'
+						? 'Disconnected'
+						: 'Waiting',
+	);
 	let followedSlot = $state<number | null>(null);
 	let medicSlots = $derived(new Set(snapshot.medics ?? []));
 	function toggleFollow(slot: number) {
@@ -752,7 +783,8 @@
 	let dashboardChanged = $derived(
 		liveSettings.speedUnit !== defaults.speedUnit ||
 			Boolean(liveSettings.drawTrackOutline) !== Boolean(defaults.drawTrackOutline) ||
-			normalizeView(liveSettings.view) !== normalizeView(defaults.view),
+			normalizeView(liveSettings.view) !== normalizeView(defaults.view) ||
+			normalizeLayout(liveSettings.layout) !== normalizeLayout(defaults.layout),
 	);
 	let detectionChanged = $derived(
 		liveSettings.cautionSeconds !== defaults.cautionSeconds ||
@@ -808,6 +840,7 @@
 			speedUnit: defaults.speedUnit,
 			drawTrackOutline: false,
 			view: defaults.view,
+			layout: defaults.layout,
 		});
 	}
 	function resetDetectionSettings() {
@@ -1112,6 +1145,24 @@
 		onDismiss={dismissWhatsNew}
 	/>
 	{#snippet chromeActions()}
+		<div class="layout-switch" role="group" aria-label="Dashboard layout">
+			<button
+				type="button"
+				class="layout-switch-btn"
+				class:is-active={!devLayout}
+				aria-pressed={!devLayout}
+				title="Classic layout"
+				onclick={() => patchSettings({ layout: 'classic' })}>Classic</button
+			>
+			<button
+				type="button"
+				class="layout-switch-btn"
+				class:is-active={devLayout}
+				aria-pressed={devLayout}
+				title="Dev telemetry layout"
+				onclick={() => patchSettings({ layout: 'dev' })}>Dev</button
+			>
+		</div>
 		{#if desktopBridge}
 			<Dialog
 				preventScroll
@@ -1333,6 +1384,17 @@
 								</header>
 								<div class="grid gap-3 sm:grid-cols-2">
 									<ResponsivePicker
+										label="Layout"
+										bind:value={
+											() => normalizeLayout(liveSettings.layout),
+											(v: DashboardLayout) => patchSettings({ layout: v })
+										}
+										options={[
+											{ value: 'classic', label: 'Classic' },
+											{ value: 'dev', label: 'Dev (telemetry)' },
+										]}
+									/>
+									<ResponsivePicker
 										label="View"
 										bind:value={
 											() => normalizeView(liveSettings.view),
@@ -1479,21 +1541,29 @@
 	<main class="race-content" class:is-smoked={configSmoke} aria-hidden={configSmoke && !settingsOpen}>
 		{#if notice && !settingsOpen}<p role="alert">{notice}</p>{/if}
 
-		<div class="race-grid">
+		{#if devLayout}
+			<DevLayout
+				{snapshot}
+				{speedUnit}
+				{race}
+				{standings}
+				{localCar}
+				{localStanding}
+				{alerts}
+				cautionCount={cautions}
+				{raceState}
+				{connectionLabel}
+				view={normalizeView(liveSettings.view)}
+				raceRows={raceRows as [string, string][]}
+			/>
+		{/if}
+		<!-- Keep classic mounted (parked) so the live map survives layout switches. -->
+		<div class="race-grid" class:layout-parked={devLayout} aria-hidden={devLayout}>
 			<section class="race-panel card track-panel">
 				<div class="race-panel-heading">
 					<div><h2 class="panel-title">Track map</h2></div>
 					<div class="map-buttons flex items-center gap-2">
-						<span class="badge preset-tonal-primary"
-							>{snapshot.mode === 'demo'
-								? 'Demo'
-								: snapshot.connection === 'live'
-									? 'Live'
-									: snapshot.connection === 'stale'
-										? 'Feed lost'
-										: snapshot.connection === 'offline'
-											? 'Disconnected'
-											: 'Waiting'}</span
+						<span class="badge preset-tonal-primary">{connectionLabel}</span
 						>
 						<button
 							id="mapFull"
@@ -1987,5 +2057,43 @@
 	/* First-run: Config stays primary; other panels stay usable but quieter. */
 	.settings-secondary {
 		opacity: 0.55;
+	}
+	.layout-switch {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.15rem;
+		padding: 0.15rem;
+		border-radius: var(--radius-base, 0.375rem);
+		background: color-mix(in oklab, var(--color-surface-500, #666) 18%, transparent);
+	}
+	.layout-switch-btn {
+		appearance: none;
+		border: 0;
+		cursor: pointer;
+		padding: 0.25rem 0.55rem;
+		border-radius: calc(var(--radius-base, 0.375rem) - 1px);
+		font-size: 0.72rem;
+		font-weight: 700;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+		color: var(--color-surface-700-300, #8a96a3);
+		background: transparent;
+	}
+	.layout-switch-btn.is-active {
+		color: var(--color-primary-contrast-500, #fff);
+		background: var(--color-primary-500, #52c3ff);
+	}
+	.race-grid.layout-parked {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: -1px;
+		padding: 0;
+		overflow: hidden;
+		clip: rect(0, 0, 0, 0);
+		white-space: nowrap;
+		border: 0;
+		pointer-events: none;
+		opacity: 0;
 	}
 </style>
