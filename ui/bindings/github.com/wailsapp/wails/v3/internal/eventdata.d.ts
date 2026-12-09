@@ -7,19 +7,11 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import type * as racefeed$0 from "../../../../../wreckscope/internal/racefeed/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import type * as settings$0 from "../../../../../wreckscope/internal/settings/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import type * as update$0 from "../../../../../wreckscope/internal/update/models.js";
 
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
-            "settings": settings$0.Settings;
-            "telemetry": racefeed$0.Snapshot;
             "update-available": update$0.Status;
             "update-checking": boolean;
             "update-status": update$0.Status;

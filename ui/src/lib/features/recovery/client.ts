@@ -13,11 +13,8 @@ async function useDesktopBridge(): Promise<boolean> {
 	return whenDesktopRuntimeReady();
 }
 
-async function loadBindings() {
-	const app = await import('../../../../bindings/wreckscope/internal/app/app.js');
-	const { Events } = await import('@wailsio/runtime');
-	const { Telemetry } = await import('../../../../bindings/events/index.js');
-	return { app, Events, Telemetry };
+async function loadApp() {
+	return import('../../../../bindings/wreckscope/internal/app/app.js');
 }
 
 async function postJSON(route: 'mode' | 'settings' | 'medic', payload: unknown) {
@@ -37,32 +34,38 @@ export function subscribeTelemetry(
 	onReconnect?: () => void,
 ) {
 	let cancelled = false;
-	let unsubscribe: (() => void) | undefined;
-	let stream: EventSource | undefined;
+	let stream: { close: () => void } | undefined;
+	let eventSource: EventSource | undefined;
 
 	(async () => {
 		try {
 			if (await useDesktopBridge()) {
 				if (cancelled) return;
-				const { app, Events, Telemetry } = await loadBindings();
-				unsubscribe = Events.On(Telemetry, (event) => {
+				const { JSONStream } = await import('@wailsio/runtime');
+				const s = JSONStream('telemetry');
+				stream = s;
+				s.onmessage = (event) => {
 					if (cancelled) return;
 					onSnapshot(event.data as TelemetrySnapshot);
-				});
-				const initial = (await app.Snapshot()) as TelemetrySnapshot;
-				if (!cancelled) onSnapshot(initial);
+				};
+				s.onerror = () => {
+					if (!cancelled) onDisconnect();
+				};
+				s.onclose = () => {
+					if (!cancelled) onDisconnect();
+				};
 				return;
 			}
 
 			// Phone SSE auto-reconnects; flag drops so UI can hard-refresh instead of stale resume.
 			let sawDisconnect = false;
-			stream = new EventSource('/api/stream');
-			stream.onopen = () => {
+			eventSource = new EventSource('/api/stream');
+			eventSource.onopen = () => {
 				if (cancelled || !sawDisconnect) return;
 				sawDisconnect = false;
 				onReconnect?.();
 			};
-			stream.onmessage = (event) => {
+			eventSource.onmessage = (event) => {
 				try {
 					if (cancelled) return;
 					onSnapshot(JSON.parse(event.data) as TelemetrySnapshot);
@@ -70,7 +73,7 @@ export function subscribeTelemetry(
 					console.warn('Telemetry snapshot', error);
 				}
 			};
-			stream.onerror = () => {
+			eventSource.onerror = () => {
 				if (cancelled) return;
 				sawDisconnect = true;
 				onDisconnect();
@@ -82,14 +85,14 @@ export function subscribeTelemetry(
 
 	return () => {
 		cancelled = true;
-		unsubscribe?.();
 		stream?.close();
+		eventSource?.close();
 	};
 }
 
 export async function setMode(mode: TelemetrySnapshot['mode']) {
 	if (await useDesktopBridge()) {
-		const { app } = await loadBindings();
+		const app = await loadApp();
 		await app.SetMode(mode);
 		return;
 	}
@@ -99,7 +102,7 @@ export async function setMode(mode: TelemetrySnapshot['mode']) {
 /** Assign or clear a medic (PC + LAN; no cap). */
 export async function toggleMedic(slot: number): Promise<number[]> {
 	if (await useDesktopBridge()) {
-		const { app } = await loadBindings();
+		const app = await loadApp();
 		return (await app.ToggleMedic(slot)) as number[];
 	}
 	const result = (await postJSON('medic', { slot })) as { medics?: number[] };
@@ -112,7 +115,7 @@ export async function saveDetectionSettings(settings: DetectionSettings) {
 		setupCompleted: settings.setupCompleted ?? false,
 	};
 	if (await useDesktopBridge()) {
-		const { app } = await loadBindings();
+		const app = await loadApp();
 		return (await app.SaveSettings(prefs)) as DetectionSettings;
 	}
 	return (await postJSON('settings', prefs)) as DetectionSettings;
@@ -120,7 +123,7 @@ export async function saveDetectionSettings(settings: DetectionSettings) {
 
 export async function getPhoneAccess(): Promise<PhoneAccess> {
 	if (await useDesktopBridge()) {
-		const { app } = await loadBindings();
+		const app = await loadApp();
 		return (await app.PhoneAccess()) as PhoneAccess;
 	}
 	const response = await fetch('/api/access', { cache: 'no-store' });

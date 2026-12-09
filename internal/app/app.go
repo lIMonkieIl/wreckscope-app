@@ -46,17 +46,28 @@ type App struct {
 
 	updateMu   sync.Mutex
 	lastUpdate update.Status
+
+	// Shared Snapshot fan-out: one marshal → desktop Streams + LAN SSE.
+	frameMu     sync.Mutex
+	latestFrame []byte
+	streamMu    sync.Mutex
+	streams     map[*application.StreamConn]struct{}
+	sseMu       sync.Mutex
+	sseWake     map[chan struct{}]struct{}
 }
 
 func New(assets embed.FS) *App {
-	return &App{
+	a := &App{
 		engine:   racefeed.New(),
 		signal:   make(chan struct{}, 1),
 		udpPort:  defaultUDPPort,
 		httpPort: defaultHTTPPort,
 		lan:      true, // LAN on by default
 		assets:   assets,
+		streams:  map[*application.StreamConn]struct{}{},
+		sseWake:  map[chan struct{}]struct{}{},
 	}
+	return a
 }
 
 func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
@@ -64,6 +75,8 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 	runCtx, cancel := context.WithCancel(ctx)
 	a.ctx = runCtx
 	a.cancel = cancel
+	a.initBroadcast()
+	a.registerTelemetryStream()
 
 	path, err := settings.Path()
 	if err != nil {
@@ -260,13 +273,6 @@ func (a *App) CompleteSetup() (map[string]interface{}, error) {
 		return a.SetupStatus(), err
 	}
 	return a.SetupStatus(), nil
-}
-
-func (a *App) emitSettings(prefs settings.Settings) {
-	if a.wails == nil {
-		return
-	}
-	a.wails.Event.Emit(EventSettings, prefs)
 }
 
 // PhoneAccess: LAN phone URLs for the Device view QR. Full app, not view-only.

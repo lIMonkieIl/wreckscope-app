@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"wreckscope/internal/settings"
@@ -40,41 +39,6 @@ func (a *App) startHTTP(ctx context.Context) {
 	a.setHTTPListen(true, "")
 
 	mux := http.NewServeMux()
-	var streamMu sync.Mutex
-	streamClients := map[chan struct{}]struct{}{}
-
-	a.wg.Add(1)
-	go func() {
-		defer a.wg.Done()
-		frame := time.NewTicker(33 * time.Millisecond)
-		refresh := time.NewTicker(100 * time.Millisecond)
-		defer frame.Stop()
-		defer refresh.Stop()
-		dirty := true
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-a.signal:
-				dirty = true
-			case <-refresh.C:
-				dirty = true
-			case <-frame.C:
-				if !dirty {
-					continue
-				}
-				dirty = false
-				streamMu.Lock()
-				for ch := range streamClients {
-					select {
-					case ch <- struct{}{}:
-					default:
-					}
-				}
-				streamMu.Unlock()
-			}
-		}
-	}()
 
 	mux.HandleFunc("/api/stream", func(w http.ResponseWriter, r *http.Request) {
 		if !a.allowPeer(w, r) {
@@ -90,17 +54,14 @@ func (a *App) startHTTP(ctx context.Context) {
 		w.Header().Set("Connection", "keep-alive")
 		w.Header().Set("X-Accel-Buffering", "no")
 		ch := make(chan struct{}, 1)
-		streamMu.Lock()
-		streamClients[ch] = struct{}{}
-		streamMu.Unlock()
-		defer func() {
-			streamMu.Lock()
-			delete(streamClients, ch)
-			streamMu.Unlock()
-		}()
+		a.addSSEWake(ch)
+		defer a.removeSSEWake(ch)
 		send := func() bool {
-			b, err := json.Marshal(a.engine.Snapshot())
-			if err != nil {
+			b := a.snapshotJSON()
+			if len(b) == 0 {
+				b = append([]byte(nil), a.refreshSnapshotFrame()...)
+			}
+			if len(b) == 0 {
 				return false
 			}
 			if _, err := fmt.Fprintf(w, "data: %s\n\n", b); err != nil {

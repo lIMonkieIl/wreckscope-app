@@ -32,6 +32,8 @@ func (a *App) demoLoop(ctx context.Context) {
 	}
 }
 
+// emitLoop is the single Snapshot producer: dirty-gated ~30 fps, one JSON
+// marshal, fan-out to desktop Wails Streams and LAN SSE clients.
 func (a *App) emitLoop(ctx context.Context) {
 	frame := time.NewTicker(33 * time.Millisecond)
 	refresh := time.NewTicker(100 * time.Millisecond)
@@ -47,11 +49,11 @@ func (a *App) emitLoop(ctx context.Context) {
 		case <-refresh.C:
 			dirty = true
 		case <-frame.C:
-			if !dirty || a.wails == nil {
+			if !dirty {
 				continue
 			}
 			dirty = false
-			a.wails.Event.Emit(EventTelemetry, a.engine.Snapshot())
+			a.publishSnapshot()
 		}
 	}
 }

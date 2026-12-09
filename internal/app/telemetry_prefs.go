@@ -97,7 +97,6 @@ func (a *App) persistSettings(value settings.Settings) (settings.Settings, error
 	if err != nil {
 		return saved, err
 	}
-	a.emitSettings(saved)
 	a.notify()
 	return saved, nil
 }

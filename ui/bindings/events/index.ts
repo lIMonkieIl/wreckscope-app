@@ -9,16 +9,6 @@ import type {} from "../github.com/wailsapp/wails/v3/internal/eventdata.js";
 import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 
 /**
- * Name of the custom event "settings".
- */
-export const Settings = "settings";
-
-/**
- * Name of the custom event "telemetry".
- */
-export const Telemetry = "telemetry";
-
-/**
  * Name of the custom event "update-available".
  */
 export const UpdateAvailable = "update-available";
