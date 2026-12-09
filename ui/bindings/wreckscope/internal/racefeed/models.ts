@@ -278,7 +278,7 @@ export interface Settings {
     "view": string;
 
     /**
-     * classic | dev
+     * classic only; legacy carboard|dev coerced
      */
     "layout": string;
     "telemetryConfigPath"?: string;

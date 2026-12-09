@@ -5,11 +5,36 @@
 	import BrandWordmark from '#lib/components/BrandWordmark.svelte';
 	import { hasDesktopBridge, whenDesktopRuntimeReady } from '#lib/features/recovery/desktopBridge.ts';
 
-	let { actions }: { actions?: Snippet } = $props();
+	let {
+		actions,
+		connection = 'waiting',
+		connectionCount,
+	}: {
+		actions?: Snippet;
+		/** Game feed connectivity for brand status circle. */
+		connection?: 'waiting' | 'live' | 'stale' | 'demo' | 'offline';
+		/** Optional count inside the circle (e.g. cars on track). */
+		connectionCount?: number | null;
+	} = $props();
 
 	let maximised = $state(false);
 	let windowReady = $state(false);
 	let show = $state(hasDesktopBridge());
+
+	let connectionLabel = $derived(
+		connection === 'live'
+			? 'Game connected'
+			: connection === 'demo'
+				? 'Demo feed'
+				: connection === 'stale'
+					? 'Feed lost'
+					: connection === 'offline'
+						? 'Disconnected'
+						: 'Waiting for game',
+	);
+	let showCount = $derived(
+		connectionCount != null && connectionCount > 0 && (connection === 'live' || connection === 'demo'),
+	);
 
 	async function loadWindow() {
 		const { Window } = await import('@wailsio/runtime');
@@ -76,6 +101,15 @@
 		>
 			<BrandMark size={22} class="title-bar-mark" />
 			<BrandWordmark class="title-bar-word" />
+			<span
+				class="conn-dot"
+				data-state={connection}
+				role="status"
+				aria-label={showCount ? `${connectionLabel}, ${connectionCount} cars` : connectionLabel}
+				title={showCount ? `${connectionLabel} · ${connectionCount} cars` : connectionLabel}
+			>
+				{#if showCount}<span class="conn-count">{connectionCount}</span>{/if}
+			</span>
 		</div>
 		{#if actions}
 			<div class="title-bar-actions">
@@ -176,6 +210,58 @@
 		font-size: 0.78rem;
 		letter-spacing: 0.04em;
 		line-height: 1;
+	}
+	.conn-dot {
+		--wails-draggable: no-drag;
+		app-region: no-drag;
+		flex: none;
+		display: inline-grid;
+		place-items: center;
+		width: 1.05rem;
+		height: 1.05rem;
+		margin-left: 0.15rem;
+		border-radius: 999px;
+		box-sizing: border-box;
+		border: 1.5px solid transparent;
+		background: light-dark(var(--color-surface-400), var(--color-surface-600));
+		box-shadow: 0 0 0 2px color-mix(in oklab, light-dark(var(--color-surface-400), var(--color-surface-600)) 28%, transparent);
+	}
+	.conn-dot[data-state='live'],
+	.conn-dot[data-state='demo'] {
+		background: light-dark(var(--color-success-600), var(--color-success-400));
+		box-shadow: 0 0 0 2px
+			color-mix(in oklab, light-dark(var(--color-success-600), var(--color-success-400)) 30%, transparent);
+	}
+	.conn-dot[data-state='waiting'] {
+		background: light-dark(var(--color-warning-500), var(--color-warning-400));
+		box-shadow: 0 0 0 2px
+			color-mix(in oklab, light-dark(var(--color-warning-500), var(--color-warning-400)) 28%, transparent);
+	}
+	.conn-dot[data-state='stale'] {
+		background: light-dark(var(--color-warning-700), var(--color-warning-300));
+		box-shadow: 0 0 0 2px
+			color-mix(in oklab, light-dark(var(--color-warning-700), var(--color-warning-300)) 28%, transparent);
+	}
+	.conn-dot[data-state='offline'] {
+		background: light-dark(var(--color-error-600), var(--color-error-400));
+		box-shadow: 0 0 0 2px
+			color-mix(in oklab, light-dark(var(--color-error-600), var(--color-error-400)) 30%, transparent);
+	}
+	.conn-count {
+		font-size: 0.55rem;
+		font-weight: 800;
+		line-height: 1;
+		color: light-dark(var(--color-surface-50), var(--color-surface-950));
+		font-variant-numeric: tabular-nums;
+	}
+	.conn-dot:not(:has(.conn-count)) {
+		width: 0.7rem;
+		height: 0.7rem;
+	}
+	.conn-dot:has(.conn-count) {
+		width: 1.15rem;
+		height: 1.15rem;
+		min-width: 1.15rem;
 	}
 	.title-bar-actions {
 		--wails-draggable: no-drag;

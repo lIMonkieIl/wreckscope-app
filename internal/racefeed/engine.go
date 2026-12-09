@@ -24,7 +24,7 @@ type Settings struct {
 	Theme               string `json:"theme"`
 	Mode                string `json:"mode"` // system | light | dark
 	View                string `json:"view"` // race | recovery
-	Layout              string `json:"layout"` // classic | dev
+	Layout              string `json:"layout"` // classic only; legacy carboard|dev coerced
 	TelemetryConfigPath string `json:"telemetryConfigPath,omitempty"`
 	SetupCompleted      bool   `json:"setupCompleted"`
 }
@@ -173,19 +173,8 @@ func normalizeView(view, fallback string) string {
 	return "recovery"
 }
 
-func normalizeLayout(layout, fallback string) string {
-	switch layout {
-	case "classic", "dev":
-		return layout
-	case "carboard": // legacy alias from first prototype
-		return "dev"
-	}
-	switch fallback {
-	case "classic", "dev":
-		return fallback
-	case "carboard":
-		return "dev"
-	}
+func normalizeLayout(_, _ string) string {
+	// Classic-only: coerce legacy carboard/dev (and anything else) to classic.
 	return "classic"
 }
 
