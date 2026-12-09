@@ -156,5 +156,9 @@ Puppertino
 subfolders
 retagging
 stylesheet
+minmax
+overscroll
+srgb
+nowrap
 resp
 Resp

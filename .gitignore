@@ -10,7 +10,7 @@ ui/.svelte-kit/
 ui/.vscode/
 ui/package.json.md5
 node_modules/
-settings.json
+/settings.json
 .DS_Store
 Thumbs.db
 build/windows/nsis/MicrosoftEdgeWebview2Setup.exe

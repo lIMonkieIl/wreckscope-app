@@ -1,0 +1,55 @@
+{
+	"version": 1.1,
+	"atDirectives": [
+		{
+			"name": "@theme",
+			"description": "Tailwind CSS v4: define design tokens."
+		},
+		{
+			"name": "@source",
+			"description": "Tailwind CSS v4: register source paths for class detection."
+		},
+		{
+			"name": "@utility",
+			"description": "Tailwind CSS v4: define a custom utility."
+		},
+		{
+			"name": "@variant",
+			"description": "Tailwind CSS v4: apply a variant in CSS."
+		},
+		{
+			"name": "@custom-variant",
+			"description": "Tailwind CSS v4: define a custom variant."
+		},
+		{
+			"name": "@plugin",
+			"description": "Tailwind CSS v4: load a plugin from CSS."
+		},
+		{
+			"name": "@reference",
+			"description": "Tailwind CSS v4: import another stylesheet as a reference without emitting CSS."
+		},
+		{
+			"name": "@apply",
+			"description": "Tailwind CSS: inline utility classes into a custom rule."
+		},
+		{
+			"name": "@config",
+			"description": "Tailwind CSS: point at a JS/TS config file (v3 / compatibility)."
+		},
+		{
+			"name": "@slot",
+			"description": "Tailwind CSS v4: content slot for variants/plugins."
+		}
+	],
+	"properties": [
+		{
+			"name": "app-region",
+			"description": "WebView2 / Electron non-client region for frameless windows. Used by Wails NonClientRegionSupport (drag / no-drag).",
+			"values": [
+				{ "name": "drag" },
+				{ "name": "no-drag" }
+			]
+		}
+	]
+}
