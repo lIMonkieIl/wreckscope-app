@@ -271,7 +271,7 @@ export interface Snapshot {
     "localSlot"?: number | null;
 
     /**
-     * player slots assigned as medics (no cap)
+     * current slots for marked players (no cap)
      */
     "medics": number[] | null;
     "participantVisibility"?: number | null;

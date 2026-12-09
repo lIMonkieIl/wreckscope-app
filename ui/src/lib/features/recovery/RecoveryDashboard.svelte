@@ -7,6 +7,7 @@
 		setMode,
 		subscribeTelemetry,
 		toggleMedic,
+		unmarkMedic,
 	} from './client';
 	import type { PhoneAccess } from './telemetry';
 	import {
@@ -49,6 +50,7 @@
 	import { mountRescueMap } from './map/rescue-map';
 	import type { UpdateHeaderPhase } from './updates/UpdateHeaderControls.svelte';
 	import SettingsDialog from './SettingsDialog.svelte';
+	import MedicRosterSheet from './MedicRosterSheet.svelte';
 	import TrackMapPanel from './map/TrackMapPanel.svelte';
 	import DashboardAside from './DashboardAside.svelte';
 	import RaceViewPanels from './RaceViewPanels.svelte';
@@ -328,6 +330,22 @@
 			map?.update(snapshot, dismissed, speedUnit);
 		} catch (error) {
 			console.warn('Medic toggle', error);
+		}
+	}
+	async function unmarkMedicByName(name: string) {
+		try {
+			const medics = await unmarkMedic(name);
+			snapshot = {
+				...snapshot,
+				medics,
+				settings: withNormalizedSettings({
+					...snapshot.settings,
+					medics: (snapshot.settings.medics ?? []).filter((m) => m.name !== name),
+				}),
+			};
+			map?.update(snapshot, dismissed, speedUnit);
+		} catch (error) {
+			notice = error instanceof Error ? error.message : String(error);
 		}
 	}
 	let currentLap = $derived(standings.reduce((lap, car) => Math.max(lap, car.lap), 0));
@@ -1205,6 +1223,10 @@
 		onDismiss={dismissWhatsNew}
 	/>
 	{#snippet chromeActions()}
+		<MedicRosterSheet
+			roster={liveSettings.medics ?? []}
+			onUnmark={(name) => void unmarkMedicByName(name)}
+		/>
 		{#if desktopBridge}
 			<Dialog
 				preventScroll

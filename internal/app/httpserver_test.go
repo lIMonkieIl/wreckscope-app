@@ -147,6 +147,7 @@ func TestLANHTTPInteractive(t *testing.T) {
 		t.Fatalf("engine appearance %+v", got)
 	}
 
+	app.engine.UpdateInfo(4, "TestMedic", "car04", "", false)
 	req, err = http.NewRequest(http.MethodPost, base+"/api/medic", bytes.NewBufferString(`{"slot":4}`))
 	if err != nil {
 		t.Fatal(err)

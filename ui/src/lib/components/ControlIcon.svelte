@@ -6,6 +6,7 @@
 			| 'theme'
 			| 'device'
 			| 'settings'
+			| 'medic'
 			| 'expand'
 			| 'fit'
 			| 'plus'
@@ -36,6 +37,8 @@
 		<path d="M7 11h.01M9 7h.01M14 7h.01M17 10h.01" stroke-width="3" />
 	{:else if name === 'device'}
 		<rect x="7" y="2" width="10" height="20" rx="2" /><path d="M11 18h2" />
+	{:else if name === 'medic'}
+		<circle cx="12" cy="12" r="9" /><path d="M12 7v10M7 12h10" />
 	{:else if name === 'settings'}
 		<path
 			d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"

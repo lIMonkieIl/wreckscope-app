@@ -3,6 +3,15 @@ export type DisplayMode = 'system' | 'light' | 'dark';
 export type DashboardView = 'race' | 'recovery';
 export type CarState = 'moving' | 'slow' | 'caution' | 'alert' | 'out';
 
+/** Persisted medic mark (player name; WF2 has no Steam id in telemetry). */
+export interface MedicEntry {
+	name: string;
+	/** RFC3339 UTC when marked. */
+	markedAt: string;
+	/** RFC3339 UTC last seen in a race snapshot. */
+	lastSeen?: string;
+}
+
 export interface DetectionSettings {
 	cautionSeconds: number;
 	alertSeconds: number;
@@ -21,6 +30,8 @@ export interface DetectionSettings {
 	lanEnabled?: boolean;
 	/** Minimise/close → system tray while Device LAN is on (Settings). */
 	hideToTray?: boolean;
+	/** Marked medics (survive quit). */
+	medics?: MedicEntry[];
 }
 
 /** Packet nests (layout.json / Wreckfest2Structs); flat fields kept for UI. */

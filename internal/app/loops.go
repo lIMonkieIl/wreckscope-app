@@ -54,6 +54,7 @@ func (a *App) emitLoop(ctx context.Context) {
 			}
 			dirty = false
 			a.publishSnapshot()
+			a.flushMedics(false)
 		}
 	}
 }

@@ -109,6 +109,16 @@ export async function toggleMedic(slot: number): Promise<number[]> {
 	return result?.medics ?? [];
 }
 
+/** Remove a medic by player name (Settings list; works offline). */
+export async function unmarkMedic(name: string): Promise<number[]> {
+	if (await useDesktopBridge()) {
+		const app = await loadApp();
+		return (await app.UnmarkMedic(name)) as number[];
+	}
+	const result = (await postJSON('medic', { name })) as { medics?: number[] };
+	return result?.medics ?? [];
+}
+
 export async function saveDetectionSettings(settings: DetectionSettings) {
 	const prefs = {
 		...settings,

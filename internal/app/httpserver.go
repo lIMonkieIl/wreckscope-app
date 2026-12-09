@@ -268,17 +268,27 @@ func (a *App) lanMux(ctx context.Context, web fs.FS) *http.ServeMux {
 		r.Body = http.MaxBytesReader(w, r.Body, 1024)
 		defer r.Body.Close()
 		var v struct {
-			Slot int `json:"slot"`
+			Slot *int   `json:"slot"`
+			Name string `json:"name"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&v); err != nil {
 			http.Error(w, "invalid JSON", http.StatusBadRequest)
 			return
 		}
-		if v.Slot < 0 || v.Slot >= 36 {
-			http.Error(w, "invalid slot", http.StatusBadRequest)
+		var medics []int
+		switch {
+		case strings.TrimSpace(v.Name) != "":
+			medics = a.UnmarkMedic(v.Name)
+		case v.Slot != nil:
+			if *v.Slot < 0 || *v.Slot >= 36 {
+				http.Error(w, "invalid slot", http.StatusBadRequest)
+				return
+			}
+			medics = a.ToggleMedic(*v.Slot)
+		default:
+			http.Error(w, "slot or name required", http.StatusBadRequest)
 			return
 		}
-		medics := a.ToggleMedic(v.Slot)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"medics": medics})
 	})

@@ -63,8 +63,9 @@ type App struct {
 	mainWindow *application.WebviewWindow
 	tray       *application.SystemTray
 	trayMu     sync.Mutex
-	trayIcon []byte
-	quitting atomic.Bool
+	trayIcon      []byte
+	quitting      atomic.Bool
+	medicsFlushAt time.Time
 }
 
 func New(assets embed.FS) *App {
@@ -156,6 +157,7 @@ func (a *App) StopBackground() {
 func (a *App) ServiceShutdown() error {
 	a.quitting.Store(true)
 	a.destroyTray()
+	a.flushMedics(true)
 	a.StopBackground()
 	done := make(chan struct{})
 	go func() {
@@ -167,6 +169,19 @@ func (a *App) ServiceShutdown() error {
 	case <-time.After(2 * time.Second):
 	}
 	return nil
+}
+
+// flushMedics writes settings when the medic roster/lastSeen is dirty.
+// force skips the throttle (toggle / shutdown).
+func (a *App) flushMedics(force bool) {
+	if !a.engine.MedicsDirty() {
+		return
+	}
+	if !force && !a.medicsFlushAt.IsZero() && time.Since(a.medicsFlushAt) < 5*time.Second {
+		return
+	}
+	a.medicsFlushAt = time.Now()
+	_, _ = a.persistSettings(a.engine.Settings())
 }
 
 func (a *App) notify() {
@@ -219,9 +234,18 @@ func (a *App) Snapshot() racefeed.Snapshot {
 	return a.engine.Snapshot()
 }
 
-// ToggleMedic assigns or clears a medic slot (PC + LAN; no cap).
+// ToggleMedic assigns or clears a medic slot (PC + LAN; no cap). Persists roster.
 func (a *App) ToggleMedic(slot int) []int {
 	medics := a.engine.ToggleMedic(slot)
+	a.flushMedics(true)
+	a.notify()
+	return medics
+}
+
+// UnmarkMedic removes a medic by player name (Settings list). Persists roster.
+func (a *App) UnmarkMedic(name string) []int {
+	medics := a.engine.UnmarkMedic(name)
+	a.flushMedics(true)
 	a.notify()
 	return medics
 }
@@ -264,6 +288,8 @@ func (a *App) SaveSettings(prefs settings.Settings) (settings.Settings, error) {
 	}
 	prefs.SetupCompleted = current.SetupCompleted
 	prefs.LanEnabled = current.LanEnabled
+	// Medic roster is owned by ToggleMedic / UnmarkMedic, not Settings form patches.
+	prefs.Medics = current.Medics
 	saved, err := a.persistSettings(prefs)
 	if err != nil {
 		return saved, err

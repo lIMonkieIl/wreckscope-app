@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,7 +29,7 @@ type Snapshot struct {
 	SessionRacing bool              `json:"sessionRacing"`
 	RaceEpoch     uint64            `json:"raceEpoch"`
 	LocalSlot     *int              `json:"localSlot,omitempty"`
-	Medics        []int             `json:"medics"` // player slots assigned as medics (no cap)
+	Medics        []int             `json:"medics"` // current slots for marked players (no cap)
 	Visibility    *byte             `json:"participantVisibility,omitempty"`
 	Message       string            `json:"message"`
 }
@@ -54,9 +55,9 @@ type Engine struct {
 	localSlot     int
 	localName     string
 	racing        bool
-	mode          string
-	message       string
-	medics        map[int]struct{}
+	mode        string
+	message     string
+	medicsDirty bool // lastSeen (or roster) changed; App persists throttled / on toggle / shutdown
 }
 
 func New() *Engine {
@@ -71,43 +72,103 @@ func NewWithClock(clock func() time.Time) *Engine {
 		packetTypes: map[int]uint64{},
 		settings:    settings.Default(),
 		mode:        "live",
-		medics:      map[int]struct{}{},
 	}
 }
 
+func (e *Engine) medicNameSetLocked() map[string]struct{} {
+	if len(e.settings.Medics) == 0 {
+		return nil
+	}
+	set := make(map[string]struct{}, len(e.settings.Medics))
+	for _, m := range e.settings.Medics {
+		if name := strings.TrimSpace(m.Name); name != "" {
+			set[name] = struct{}{}
+		}
+	}
+	return set
+}
+
 func (e *Engine) medicSlotsLocked() []int {
-	if len(e.medics) == 0 {
+	set := e.medicNameSetLocked()
+	if len(set) == 0 {
 		return []int{}
 	}
-	slots := make([]int, 0, len(e.medics))
-	for slot := range e.medics {
+	slots := make([]int, 0, len(set))
+	for slot := 0; slot < 36; slot++ {
+		name := strings.TrimSpace(e.standings[slot].Name)
+		if name == "" {
+			continue
+		}
+		if _, marked := set[name]; !marked {
+			continue
+		}
 		slots = append(slots, slot)
 	}
 	sort.Ints(slots)
 	return slots
 }
 
-func (e *Engine) clearMedicsLocked() {
-	if len(e.medics) == 0 {
-		return
+func (e *Engine) playerNameLocked(slot int) string {
+	if slot < 0 || slot >= 36 {
+		return ""
 	}
-	clear(e.medics)
+	return strings.TrimSpace(e.standings[slot].Name)
 }
 
-// ToggleMedic assigns or clears a medic. No cap; bad slots ignored.
+func (e *Engine) medicIndexLocked(name string) int {
+	for i, m := range e.settings.Medics {
+		if m.Name == name {
+			return i
+		}
+	}
+	return -1
+}
+
+func stampUTC(t time.Time) string {
+	return t.UTC().Format(time.RFC3339)
+}
+
+// ToggleMedic assigns or clears a medic by player name for the given slot.
+// No cap; bad slots / unnamed participants ignored. Roster lives in settings.Medics.
 func (e *Engine) ToggleMedic(slot int) []int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if slot < 0 || slot >= 36 {
+	name := e.playerNameLocked(slot)
+	if name == "" {
 		return e.medicSlotsLocked()
 	}
-	if e.medics == nil {
-		e.medics = map[int]struct{}{}
-	}
-	if _, marked := e.medics[slot]; marked {
-		delete(e.medics, slot)
+	now := stampUTC(e.clock())
+	if i := e.medicIndexLocked(name); i >= 0 {
+		e.settings.Medics = append(e.settings.Medics[:i], e.settings.Medics[i+1:]...)
+		if len(e.settings.Medics) == 0 {
+			e.settings.Medics = nil
+		}
 	} else {
-		e.medics[slot] = struct{}{}
+		e.settings.Medics = append(e.settings.Medics, settings.Medic{
+			Name:     name,
+			MarkedAt: now,
+			LastSeen: now,
+		})
+		e.settings = settings.Normalize(e.settings, e.settings)
+	}
+	e.medicsDirty = true
+	return e.medicSlotsLocked()
+}
+
+// UnmarkMedic removes a medic by player name (Settings list / offline players).
+func (e *Engine) UnmarkMedic(name string) []int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return e.medicSlotsLocked()
+	}
+	if i := e.medicIndexLocked(name); i >= 0 {
+		e.settings.Medics = append(e.settings.Medics[:i], e.settings.Medics[i+1:]...)
+		if len(e.settings.Medics) == 0 {
+			e.settings.Medics = nil
+		}
+		e.medicsDirty = true
 	}
 	return e.medicSlotsLocked()
 }
@@ -116,6 +177,42 @@ func (e *Engine) Medics() []int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.medicSlotsLocked()
+}
+
+// touchMedicsLastSeenLocked sets LastSeen when a marked name is in the current race.
+func (e *Engine) touchMedicsLastSeenLocked(now time.Time) {
+	if len(e.settings.Medics) == 0 {
+		return
+	}
+	present := make(map[string]struct{}, 36)
+	for slot := 0; slot < 36; slot++ {
+		if name := strings.TrimSpace(e.standings[slot].Name); name != "" {
+			present[name] = struct{}{}
+		}
+	}
+	if len(present) == 0 {
+		return
+	}
+	stamp := stampUTC(now)
+	for i := range e.settings.Medics {
+		name := e.settings.Medics[i].Name
+		if _, ok := present[name]; !ok {
+			continue
+		}
+		if e.settings.Medics[i].LastSeen == stamp {
+			continue
+		}
+		// Throttle disk noise: only dirty when second changes (RFC3339 second precision).
+		e.settings.Medics[i].LastSeen = stamp
+		e.medicsDirty = true
+	}
+}
+
+// MedicsDirty is true when the medic roster or lastSeen needs persisting.
+func (e *Engine) MedicsDirty() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.medicsDirty
 }
 
 // ApplySettings updates settings only after persist succeeds (when set).
@@ -131,6 +228,7 @@ func (e *Engine) ApplySettings(s settings.Settings, persist func(settings.Settin
 		}
 	}
 	e.settings = s
+	e.medicsDirty = false
 	return e.settings, nil
 }
 
@@ -201,7 +299,7 @@ func (e *Engine) MarkPacket(typ int, racing bool, sessionMS, raceMS int32) bool 
 			e.playerAt = time.Time{}
 			e.raceEpoch++
 			e.localName = ""
-			e.clearMedicsLocked()
+			// Medics stay keyed by player name across races in this app run.
 		}
 		if e.mainAt.IsZero() || raceMS != e.raceMS {
 			e.clockAt = now
@@ -241,12 +339,13 @@ func (e *Engine) SetMode(m string) {
 	e.racing = false
 	e.raceEpoch++
 	e.localName = ""
-	e.clearMedicsLocked()
+	// Medics persist across live/demo for the app run; remapped by name when participants return.
 }
 func (e *Engine) Snapshot() Snapshot {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	now := e.clock()
+	e.touchMedicsLastSeenLocked(now)
 	racing := e.mode == "demo" || (e.racing && now.Sub(e.clockAt) <= 750*time.Millisecond)
 	lastPacket := ""
 	if !e.lastPacket.IsZero() {

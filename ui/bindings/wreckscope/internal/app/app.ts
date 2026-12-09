@@ -173,10 +173,17 @@ export function TelemetryStatus(): $CancellablePromise<{ [_ in string]?: any } |
 }
 
 /**
- * ToggleMedic assigns or clears a medic slot (PC + LAN; no cap).
+ * ToggleMedic assigns or clears a medic slot (PC + LAN; no cap). Persists roster.
  */
 export function ToggleMedic(slot: number): $CancellablePromise<number[] | null> {
     return $Call.ByID(1180216976, slot);
+}
+
+/**
+ * UnmarkMedic removes a medic by player name (Settings list). Persists roster.
+ */
+export function UnmarkMedic(name: string): $CancellablePromise<number[] | null> {
+    return $Call.ByID(1161950562, name);
 }
 
 /**

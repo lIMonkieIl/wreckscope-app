@@ -1,8 +1,18 @@
 package settings
 
 import (
+	"sort"
+	"strings"
+
 	"wreckscope/internal/recovery"
 )
+
+// Medic is a persisted medic mark keyed by player name (WF2 has no Steam id in telemetry).
+type Medic struct {
+	Name     string `json:"name"`
+	MarkedAt string `json:"markedAt"`           // RFC3339 UTC when marked
+	LastSeen string `json:"lastSeen,omitempty"` // RFC3339 UTC last seen in a race snapshot
+}
 
 // Settings is the persisted app prefs under %AppData%\WreckScope\settings.json.
 // TelemetryConfigPath points at the game config.json (file stays in My Games).
@@ -21,6 +31,8 @@ type Settings struct {
 	LanEnabled bool `json:"lanEnabled"`
 	// HideToTray: when Device LAN is on, minimise/close hide to the system tray (Settings toggle).
 	HideToTray bool `json:"hideToTray"`
+	// Medics: marked players (survive quit); remapped to slots by name while racing.
+	Medics []Medic `json:"medics,omitempty"`
 }
 
 // Default returns brand + detection defaults for a fresh install.
@@ -33,6 +45,7 @@ func Default() Settings {
 		View:       "recovery",
 		LanEnabled: false,
 		HideToTray: false,
+		Medics:     nil,
 	}
 }
 
@@ -46,7 +59,38 @@ func Normalize(s, fallback Settings) Settings {
 	}
 	s.Theme, s.Mode = normalizeAppearance(s.Theme, s.Mode, fallback.Theme, fallback.Mode)
 	s.View = normalizeView(s.View, fallback.View)
+	s.Medics = normalizeMedics(s.Medics)
 	return s
+}
+
+func normalizeMedics(list []Medic) []Medic {
+	if len(list) == 0 {
+		return nil
+	}
+	out := make([]Medic, 0, len(list))
+	seen := make(map[string]int, len(list))
+	for _, m := range list {
+		name := strings.TrimSpace(m.Name)
+		if name == "" {
+			continue
+		}
+		m.Name = name
+		m.MarkedAt = strings.TrimSpace(m.MarkedAt)
+		m.LastSeen = strings.TrimSpace(m.LastSeen)
+		if i, ok := seen[name]; ok {
+			out[i] = m
+			continue
+		}
+		seen[name] = len(out)
+		out = append(out, m)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	})
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func normalizeAppearance(theme, mode, fallbackTheme, fallbackMode string) (string, string) {
