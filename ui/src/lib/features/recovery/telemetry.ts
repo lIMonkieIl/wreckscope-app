@@ -19,6 +19,8 @@ export interface DetectionSettings {
 	telemetryConfigPath?: string;
 	/** Device/phone companion HTTP (opt-in). */
 	lanEnabled?: boolean;
+	/** Minimise/close → system tray while Device LAN is on (Settings). */
+	hideToTray?: boolean;
 }
 
 /** Packet nests (layout.json / Wreckfest2Structs); flat fields kept for UI. */

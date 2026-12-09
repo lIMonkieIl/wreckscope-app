@@ -19,17 +19,20 @@ type Settings struct {
 	SetupCompleted      bool   `json:"setupCompleted"`
 	// LanEnabled: Device/phone companion HTTP. Off by default (WR-71); Device dialog opts in.
 	LanEnabled bool `json:"lanEnabled"`
+	// HideToTray: when Device LAN is on, minimise/close hide to the system tray (Settings toggle).
+	HideToTray bool `json:"hideToTray"`
 }
 
 // Default returns brand + detection defaults for a fresh install.
 func Default() Settings {
 	return Settings{
-		Settings:  recovery.Settings{CautionSeconds: 1.0, AlertSeconds: 3.5, SpeedThreshold: 3.0},
-		SpeedUnit: "km/h",
-		Theme:     "wreckscope",
-		Mode:      "system",
-		View:      "recovery",
+		Settings:   recovery.Settings{CautionSeconds: 1.0, AlertSeconds: 3.5, SpeedThreshold: 3.0},
+		SpeedUnit:  "km/h",
+		Theme:      "wreckscope",
+		Mode:       "system",
+		View:       "recovery",
 		LanEnabled: false,
+		HideToTray: false,
 	}
 }
 

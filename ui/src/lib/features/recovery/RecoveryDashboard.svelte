@@ -75,6 +75,7 @@
 		mode: 'system',
 		view: 'recovery',
 		lanEnabled: false,
+		hideToTray: false,
 	};
 
 	type DeviceListenState = 'off' | 'online' | 'error';
@@ -101,6 +102,7 @@
 			a.speedUnit === b.speedUnit &&
 			a.muteAlertSound === b.muteAlertSound &&
 			Boolean(a.drawTrackOutline) === Boolean(b.drawTrackOutline) &&
+			Boolean(a.hideToTray) === Boolean(b.hideToTray) &&
 			a.theme === b.theme &&
 			a.mode === b.mode &&
 			normalizeView(a.view) === normalizeView(b.view)
@@ -770,6 +772,7 @@
 	let dashboardChanged = $derived(
 		liveSettings.speedUnit !== defaults.speedUnit ||
 			Boolean(liveSettings.drawTrackOutline) !== Boolean(defaults.drawTrackOutline) ||
+			Boolean(liveSettings.hideToTray) !== Boolean(defaults.hideToTray) ||
 			normalizeView(liveSettings.view) !== normalizeView(defaults.view),
 	);
 	let detectionChanged = $derived(
@@ -825,6 +828,7 @@
 		patchSettings({
 			speedUnit: defaults.speedUnit,
 			drawTrackOutline: false,
+			hideToTray: false,
 			view: defaults.view,
 		});
 	}
@@ -1343,6 +1347,7 @@
 			actions={chromeActions}
 			connection={feedConnection}
 			connectionCount={feedCarCount}
+			toTray={!!liveSettings.lanEnabled && !!liveSettings.hideToTray}
 		/>
 	{:else}
 		<header class="race-header">

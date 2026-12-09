@@ -9,14 +9,17 @@ import (
 	"wreckscope/internal/update"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
-	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 //go:embed all:ui/dist
 var assets embed.FS
 
+//go:embed build/appicon.png
+var appIcon []byte
+
 func main() {
 	service := app.New(assets)
+	service.SetTrayIcon(appIcon)
 
 	windowsOpts := application.WindowsOptions{}
 	if dataDir, err := settings.WebviewDataDir(); err != nil {
@@ -66,10 +69,7 @@ func main() {
 			NonClientRegionSupport: true,
 		},
 	})
-	// Start stopping UDP/LAN as soon as the window closes (before ServiceShutdown wait).
-	win.RegisterHook(events.Common.WindowClosing, func(_ *application.WindowEvent) {
-		service.StopBackground()
-	})
+	service.AttachUI(wailsApp, win)
 
 	if err := wailsApp.Run(); err != nil {
 		log.Fatal(err)

@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"wreckscope/internal/racefeed"
@@ -56,6 +57,14 @@ type App struct {
 	streams     map[*application.StreamConn]struct{}
 	sseMu       sync.Mutex
 	sseWake     map[chan struct{}]struct{}
+
+	// Device-view tray (WR-72): present only while lanEnabled.
+	uiMu       sync.Mutex
+	mainWindow *application.WebviewWindow
+	tray       *application.SystemTray
+	trayMu     sync.Mutex
+	trayIcon []byte
+	quitting atomic.Bool
 }
 
 func New(assets embed.FS) *App {
@@ -126,6 +135,7 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 	}()
 	if a.lan {
 		a.startLAN(runCtx)
+		a.syncTrayWithLAN()
 	}
 	go a.quietUpdateCheck()
 	return nil
@@ -144,6 +154,8 @@ func (a *App) StopBackground() {
 }
 
 func (a *App) ServiceShutdown() error {
+	a.quitting.Store(true)
+	a.destroyTray()
 	a.StopBackground()
 	done := make(chan struct{})
 	go func() {
@@ -246,12 +258,21 @@ func (a *App) GetSettings() settings.Settings {
 // keep current values (UI forms omit them). LanEnabled is owned by SetLanEnabled.
 func (a *App) SaveSettings(prefs settings.Settings) (settings.Settings, error) {
 	current := a.engine.Settings()
+	wasTray := a.shouldTray()
 	if strings.TrimSpace(prefs.TelemetryConfigPath) == "" {
 		prefs.TelemetryConfigPath = current.TelemetryConfigPath
 	}
 	prefs.SetupCompleted = current.SetupCompleted
 	prefs.LanEnabled = current.LanEnabled
-	return a.persistSettings(prefs)
+	saved, err := a.persistSettings(prefs)
+	if err != nil {
+		return saved, err
+	}
+	a.syncTrayWithLAN()
+	if wasTray && !a.shouldTray() {
+		a.showMainWindow()
+	}
+	return saved, nil
 }
 
 func (a *App) SaveAppearance(theme, mode string) (settings.Settings, error) {
@@ -323,8 +344,11 @@ func (a *App) SetLanEnabled(enabled bool) (map[string]interface{}, error) {
 			return a.PhoneAccess(), errNoAppContext
 		}
 		a.startLAN(a.ctx)
+		a.syncTrayWithLAN()
 	} else {
 		a.stopLAN()
+		a.syncTrayWithLAN()
+		a.showMainWindow()
 	}
 	return a.PhoneAccess(), nil
 }

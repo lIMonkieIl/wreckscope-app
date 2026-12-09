@@ -4,17 +4,21 @@
 	import BrandMark from '#lib/components/BrandMark.svelte';
 	import BrandWordmark from '#lib/components/BrandWordmark.svelte';
 	import { hasDesktopBridge, whenDesktopRuntimeReady } from '#lib/features/recovery/desktopBridge';
+	import { hideToTray } from '#lib/features/recovery/client';
 
 	let {
 		actions,
 		connection = 'waiting',
 		connectionCount,
+		toTray = false,
 	}: {
 		actions?: Snippet;
 		/** Game feed connectivity for brand status circle. */
 		connection?: 'waiting' | 'live' | 'stale' | 'demo' | 'offline';
 		/** Optional count inside the circle (e.g. cars on track). */
 		connectionCount?: number | null;
+		/** When Device view LAN is on, minimise/close hide to the tray. */
+		toTray?: boolean;
 	} = $props();
 
 	let maximised = $state(false);
@@ -52,6 +56,10 @@
 
 	async function minimise() {
 		try {
+			if (toTray) {
+				await hideToTray();
+				return;
+			}
 			(await loadWindow()).Minimise();
 		} catch {
 			/* ignore */
@@ -69,6 +77,10 @@
 
 	async function closeWindow() {
 		try {
+			if (toTray) {
+				await hideToTray();
+				return;
+			}
 			(await loadWindow()).Close();
 		} catch {
 			/* ignore */
@@ -127,8 +139,8 @@
 			<button
 				type="button"
 				class="title-bar-btn m-0 grid w-11 cursor-pointer place-items-center border-0 bg-transparent p-0 text-inherit [&_svg]:size-[0.7rem]"
-				aria-label="Minimise"
-				title="Minimise"
+				aria-label={toTray ? 'Minimise to tray' : 'Minimise'}
+				title={toTray ? 'Minimise to tray' : 'Minimise'}
 				disabled={!windowReady}
 				onclick={() => void minimise()}
 			>
@@ -170,8 +182,8 @@
 			<button
 				type="button"
 				class="title-bar-btn title-bar-close m-0 grid w-11 cursor-pointer place-items-center border-0 bg-transparent p-0 text-inherit [&_svg]:size-[0.7rem]"
-				aria-label="Close"
-				title="Close"
+				aria-label={toTray ? 'Close to tray' : 'Close'}
+				title={toTray ? 'Close to tray' : 'Close'}
 				disabled={!windowReady}
 				onclick={() => void closeWindow()}
 			>

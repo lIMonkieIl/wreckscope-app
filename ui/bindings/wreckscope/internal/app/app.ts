@@ -75,6 +75,13 @@ export function GetSettings(): $CancellablePromise<settings$0.Settings> {
 }
 
 /**
+ * HideToTray hides the main window to the system tray when Device LAN + hideToTray are on.
+ */
+export function HideToTray(): $CancellablePromise<void> {
+    return $Call.ByID(3128448559);
+}
+
+/**
  * LastUpdateStatus returns the most recent check/apply result (may be empty).
  */
 export function LastUpdateStatus(): $CancellablePromise<update$0.Status> {

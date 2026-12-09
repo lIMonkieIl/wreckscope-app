@@ -21,18 +21,33 @@
   const id = $props.id();
 </script>
 
-<label
+<!-- Tip stays outside <label>; wrapping FieldHelp in the switch label made row
+     clicks activate the help trigger instead of flipping the control. -->
+<div
   class="-mx-2 flex min-h-10 items-center gap-2 rounded-base px-2 transition-colors hover:bg-surface-300-700 has-disabled:opacity-60 {disabled
     ? 'cursor-not-allowed'
-    : 'cursor-pointer'}">
-  <span class="flex min-w-0 flex-1 items-center gap-1.5">
-    <span class="truncate text-sm leading-none font-semibold">{label}</span>
-    <span data-setting-help class="relative z-10 inline-flex">
+    : ''}">
+  <div class="flex min-w-0 flex-1 items-center gap-1.5">
+    <label
+      for={id}
+      class="truncate text-sm leading-none font-semibold {disabled
+        ? 'cursor-not-allowed'
+        : 'cursor-pointer'}">
+      {label}
+    </label>
+    <span data-setting-help class="relative z-10 inline-flex shrink-0">
       <FieldHelp {label} text={description} />
     </span>
     <SettingMaturityBadge {maturity} />
-  </span>
-  <span class="relative shrink-0" data-setting-control>
+    <label
+      for={id}
+      class="min-h-10 min-w-0 flex-1 {disabled ? 'cursor-not-allowed' : 'cursor-pointer'}"
+      aria-hidden="true"></label>
+  </div>
+  <label
+    for={id}
+    class="relative shrink-0 {disabled ? 'cursor-not-allowed' : 'cursor-pointer'}"
+    data-setting-control>
     <input
       {id}
       class="peer sr-only"
@@ -59,6 +74,6 @@
       aria-hidden="true"
       class="absolute top-1 left-1 size-4 rounded-full bg-white transition-transform peer-checked:translate-x-5 motion-reduce:transition-none"
     ></span>
-  </span>
+  </label>
   <span id={id + "-help"} class="sr-only">{description}</span>
-</label>
+</div>

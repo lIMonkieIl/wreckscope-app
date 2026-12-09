@@ -114,6 +114,7 @@ export async function saveDetectionSettings(settings: DetectionSettings) {
 		...settings,
 		setupCompleted: settings.setupCompleted ?? false,
 		lanEnabled: settings.lanEnabled ?? false,
+		hideToTray: settings.hideToTray ?? false,
 	};
 	if (await useDesktopBridge()) {
 		const app = await loadApp();
@@ -139,4 +140,11 @@ export async function setLanEnabled(enabled: boolean): Promise<PhoneAccess> {
 	}
 	const app = await loadApp();
 	return (await app.SetLanEnabled(enabled)) as PhoneAccess;
+}
+
+/** Hide main window to tray when Device LAN + hideToTray setting are on. */
+export async function hideToTray() {
+	if (!(await useDesktopBridge())) return;
+	const app = await loadApp();
+	await app.HideToTray();
 }

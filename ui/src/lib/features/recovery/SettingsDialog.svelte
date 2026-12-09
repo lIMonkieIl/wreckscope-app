@@ -5,7 +5,6 @@
   import NumberSetting from "#lib/features/settings/NumberSetting.svelte";
   import ResponsivePicker from "#lib/components/ResponsivePicker.svelte";
   import SettingSwitch from "#lib/features/settings/SettingSwitch.svelte";
-  import SettingMaturityBadge from "#lib/components/SettingMaturityBadge.svelte";
   import ControlIcon from "#lib/components/ControlIcon.svelte";
   import UpdateHeaderControls, {
     type UpdateHeaderPhase,
@@ -168,9 +167,6 @@
                   {firstRunSetup
                     ? "Wreckfest 2 telemetry config.json"
                     : "Telemetry config file"}
-                  {#if !firstRunSetup}
-                    <SettingMaturityBadge maturity="new" />
-                  {/if}
                   {#if configPathSelected}
                     <span
                       class="inline-flex size-5 items-center justify-center {configLooksReady
@@ -329,6 +325,14 @@
                 description="Learned track outline on the map."
                 checked={!!liveSettings.drawTrackOutline}
                 onChange={(v) => onPatchSettings({ drawTrackOutline: v })} />
+              {#if desktopBridge}
+                <SettingSwitch
+                  label="Hide to tray with Device view"
+                  maturity="new"
+                  description="Minimise and close keep Device view running in the system tray."
+                  checked={!!liveSettings.hideToTray}
+                  onChange={(v) => onPatchSettings({ hideToTray: v })} />
+              {/if}
               {#if import.meta.env.DEV}
                 <SettingSwitch
                   label="Demo mode"

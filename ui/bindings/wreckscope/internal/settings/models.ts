@@ -32,4 +32,9 @@ export interface Settings {
      * LanEnabled: Device/phone companion HTTP. Off by default (WR-71); Device dialog opts in.
      */
     "lanEnabled": boolean;
+
+    /**
+     * HideToTray: when Device LAN is on, minimise/close hide to the system tray (Settings toggle).
+     */
+    "hideToTray": boolean;
 }
