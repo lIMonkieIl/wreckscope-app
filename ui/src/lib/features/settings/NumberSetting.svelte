@@ -1,7 +1,7 @@
 <script lang="ts">
 	import FieldHelp from '#lib/components/FieldHelp.svelte';
 	import SettingMaturityBadge from '#lib/components/SettingMaturityBadge.svelte';
-	import type { SettingMaturity } from '#lib/components/settingMaturity.ts';
+	import type { SettingMaturity } from '#lib/components/settingMaturity';
 	let {
 		label,
 		help,

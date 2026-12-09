@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import RecoveryDashboard from '#lib/features/recovery/RecoveryDashboard.svelte';
 	import BootSplash from '#lib/features/recovery/BootSplash.svelte';
-	import { hasDesktopBridge } from '#lib/features/recovery/desktopBridge.ts';
+	import { hasDesktopBridge } from '#lib/features/recovery/desktopBridge';
 
 	let showSplash = $state(true);
 	let splashFading = $state(false);

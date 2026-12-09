@@ -76,7 +76,6 @@ type tracked struct {
 	clearSince      time.Time
 	clearPosition   sample
 	incidentReason  string
-	speedHistory    []float64
 }
 
 // Engine tracks one race. New engine per session, or Reset. Times must be chronological.

@@ -3,7 +3,7 @@
 	import { onMount } from 'svelte';
 	import BrandMark from '#lib/components/BrandMark.svelte';
 	import BrandWordmark from '#lib/components/BrandWordmark.svelte';
-	import { hasDesktopBridge, whenDesktopRuntimeReady } from '#lib/features/recovery/desktopBridge.ts';
+	import { hasDesktopBridge, whenDesktopRuntimeReady } from '#lib/features/recovery/desktopBridge';
 
 	let {
 		actions,
@@ -189,17 +189,7 @@
 {/if}
 
 <style>
-	/* Wails drag regions + connection/theme colors that Tailwind can't express cleanly. */
-	.title-bar-drag {
-		--wails-draggable: drag;
-		app-region: drag;
-	}
-	.conn-dot,
-	.title-bar-actions,
-	.title-bar-window {
-		--wails-draggable: no-drag;
-		app-region: no-drag;
-	}
+	/* Connection/theme colors that Tailwind can't express cleanly. Drag regions live in app.css. */
 	.conn-dot {
 		background: light-dark(var(--color-surface-400), var(--color-surface-600));
 		box-shadow: 0 0 0 2px

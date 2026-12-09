@@ -9,7 +9,7 @@ export type TelemetrySetup = {
 	error: string;
 };
 
-import { hasDesktopBridge, whenDesktopRuntimeReady } from './desktopBridge.ts';
+import { hasDesktopBridge, whenDesktopRuntimeReady } from './desktopBridge';
 
 export { hasDesktopBridge };
 

@@ -7,9 +7,6 @@ import (
 	"unicode/utf8"
 )
 
-func u16(b []byte, o int) int {
-	return int(binary.LittleEndian.Uint16(b[o:]))
-}
 func u16n(b []byte, o int) uint16 {
 	return binary.LittleEndian.Uint16(b[o:])
 }

@@ -10,11 +10,11 @@ import (
 
 // Custom event names (must stay in sync with RegisterEvent calls below).
 const (
-	EventTelemetry      = "telemetry"
-	EventSettings       = "settings"
-	EventUpdateStatus   = "update-status"
+	EventTelemetry       = "telemetry"
+	EventSettings        = "settings"
+	EventUpdateStatus    = "update-status"
 	EventUpdateAvailable = "update-available"
-	EventUpdateChecking = "update-checking"
+	EventUpdateChecking  = "update-checking"
 )
 
 func init() {

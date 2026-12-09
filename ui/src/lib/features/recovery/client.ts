@@ -2,8 +2,8 @@ import type {
 	DetectionSettings,
 	PhoneAccess,
 	TelemetrySnapshot,
-} from './telemetry.ts';
-import { hasDesktopBridge, whenDesktopRuntimeReady } from './desktopBridge.ts';
+} from './telemetry';
+import { hasDesktopBridge, whenDesktopRuntimeReady } from './desktopBridge';
 
 type TelemetryListener = (snapshot: TelemetrySnapshot) => void;
 

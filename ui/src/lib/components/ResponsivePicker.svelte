@@ -3,8 +3,8 @@
 	import { Dialog, Popover, Portal } from '@skeletonlabs/skeleton-svelte';
 	import ResponsiveDialogContent from '#lib/components/ResponsiveDialogContent.svelte';
 	import SettingMaturityBadge from '#lib/components/SettingMaturityBadge.svelte';
-	import type { SettingMaturity } from '#lib/components/settingMaturity.ts';
-	import { claimPickerOpen, releasePickerOpen } from '#lib/components/pickerOpen.ts';
+	import type { SettingMaturity } from '#lib/components/settingMaturity';
+	import { claimPickerOpen, releasePickerOpen } from '#lib/components/pickerOpen';
 	let {
 		label,
 		value = $bindable(),

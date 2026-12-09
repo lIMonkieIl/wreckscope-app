@@ -1,11 +1,11 @@
 <script lang="ts">
 	import ResponsivePicker from '#lib/components/ResponsivePicker.svelte';
-	import type { DisplayMode } from '#lib/features/recovery/telemetry.ts';
+	import type { DisplayMode } from '#lib/features/recovery/telemetry';
 	import {
 		clearThemeHoverPreview,
 		setCommittedDocumentTheme,
 		setThemeHoverPreview,
-	} from './themeHover.ts';
+	} from './themeHover';
 
 	const themes = [
 		['wreckscope', 'WreckScope'],

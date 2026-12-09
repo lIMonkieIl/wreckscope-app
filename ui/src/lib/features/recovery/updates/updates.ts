@@ -1,4 +1,4 @@
-import { hasDesktopBridge, whenDesktopRuntimeReady } from '../desktopBridge.ts';
+import { hasDesktopBridge, whenDesktopRuntimeReady } from '../desktopBridge';
 
 export type UpdateStatus = {
 	current: string;

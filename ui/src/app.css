@@ -67,6 +67,18 @@ body.map-open {
 	min-width: 0;
 	overflow-x: hidden;
 }
+
+/* Frameless title bar: Wails CSS drag + WebView2 native app-region (NonClientRegionSupport). */
+.title-bar-drag {
+	--wails-draggable: drag;
+	app-region: drag;
+}
+.title-bar .conn-dot,
+.title-bar-actions,
+.title-bar-window {
+	--wails-draggable: no-drag;
+	app-region: no-drag;
+}
 .race-shell {
 	width: 100%;
 	max-width: 100%;

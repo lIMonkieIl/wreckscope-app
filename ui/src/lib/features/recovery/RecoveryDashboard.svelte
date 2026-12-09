@@ -6,7 +6,7 @@
 		setMode,
 		subscribeTelemetry,
 		toggleMedic,
-	} from './client.ts';
+	} from './client';
 	import {
 		browseTelemetryConfig,
 		completeSetup,
@@ -17,8 +17,8 @@
 		probeTelemetry,
 		probeTelemetryAt,
 		restoreTelemetryBackup,
-	} from './telemetrySetup.ts';
-	import { onDesktopBridgeChange } from './desktopBridge.ts';
+	} from './telemetrySetup';
+	import { onDesktopBridgeChange } from './desktopBridge';
 	import {
 		applyUpdate,
 		checkForUpdates,
@@ -28,14 +28,14 @@
 		onUpdateStatus,
 		releaseNotes,
 		type UpdateStatus,
-	} from './updates/updates.ts';
+	} from './updates/updates';
 	import UpdateAvailableBanner from './updates/UpdateAvailableBanner.svelte';
 	import UpdateDownloadSheet from './updates/UpdateDownloadSheet.svelte';
 	import WhatsNewSheet from './updates/WhatsNewSheet.svelte';
-	import { dismissUpdateVersion, dismissedUpdateVersion } from './updates/updateBannerDismiss.ts';
-	import { markWhatsNewSeen, seenWhatsNewVersion } from './updates/whatsNewDismiss.ts';
+	import { dismissUpdateVersion, dismissedUpdateVersion } from './updates/updateBannerDismiss';
+	import { markWhatsNewSeen, seenWhatsNewVersion } from './updates/whatsNewDismiss';
 	import { Dialog, QrCode } from '@skeletonlabs/skeleton-svelte';
-	import { setCommittedDocumentTheme } from '#lib/features/appearance/themeHover.ts';
+	import { setCommittedDocumentTheme } from '#lib/features/appearance/themeHover';
 	import carPreviewIDs from './map/carPreviewIDs.json';
 	import trackPreviews from './map/trackPreviewManifest.json';
 	import DashSmoke from '#lib/components/DashSmoke.svelte';

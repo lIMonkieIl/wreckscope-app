@@ -28,7 +28,7 @@ type RaceDetails struct {
 	SectorFract2      float64  `json:"sectorFract2,omitempty"`
 	SessionStatus     byte     `json:"sessionStatus,omitempty"`
 	Status            byte     `json:"status,omitempty"` // Session.status
-	Flags             int      `json:"flags"`          // marshalFlagsPlayer
+	Flags             int      `json:"flags"`            // marshalFlagsPlayer
 	GameStatus        byte     `json:"gameStatus,omitempty"`
 	SessionMS         int32    `json:"sessionMs,omitempty"`
 	Clock             int32    `json:"clock"` // raceTime

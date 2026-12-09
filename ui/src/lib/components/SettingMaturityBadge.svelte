@@ -3,7 +3,7 @@
 		settingMaturityHint,
 		settingMaturityLabel,
 		type SettingMaturity,
-	} from './settingMaturity.ts';
+	} from './settingMaturity';
 
 	let { maturity }: { maturity?: SettingMaturity } = $props();
 

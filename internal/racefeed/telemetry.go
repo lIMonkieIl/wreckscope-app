@@ -52,8 +52,8 @@ type ParticipantInfo struct {
 }
 
 type ParticipantDamage struct {
-	DamageStates []byte `json:"damageStates"`          // raw 21-byte packed field
-	Parts        []byte `json:"parts,omitempty"`       // unpacked 3-bit states (PART_COUNT)
+	DamageStates []byte `json:"damageStates"`    // raw 21-byte packed field
+	Parts        []byte `json:"parts,omitempty"` // unpacked 3-bit states (PART_COUNT)
 }
 
 type CarAssists struct {
@@ -102,16 +102,16 @@ type CarInput struct {
 }
 
 type CarMotionOrientation struct {
-	PositionX              float64  `json:"positionX"`
-	PositionY              float64  `json:"positionY"`
-	PositionZ              float64  `json:"positionZ"`
-	OrientationQuaternionX float64  `json:"orientationQuaternionX"`
-	OrientationQuaternionY float64  `json:"orientationQuaternionY"`
-	OrientationQuaternionZ float64  `json:"orientationQuaternionZ"`
-	OrientationQuaternionW float64  `json:"orientationQuaternionW"`
-	ExtentsX               uint16   `json:"extentsX"`
-	ExtentsY               uint16   `json:"extentsY"`
-	ExtentsZ               uint16   `json:"extentsZ"`
+	PositionX              float64 `json:"positionX"`
+	PositionY              float64 `json:"positionY"`
+	PositionZ              float64 `json:"positionZ"`
+	OrientationQuaternionX float64 `json:"orientationQuaternionX"`
+	OrientationQuaternionY float64 `json:"orientationQuaternionY"`
+	OrientationQuaternionZ float64 `json:"orientationQuaternionZ"`
+	OrientationQuaternionW float64 `json:"orientationQuaternionW"`
+	ExtentsX               uint16  `json:"extentsX"`
+	ExtentsY               uint16  `json:"extentsY"`
+	ExtentsZ               uint16  `json:"extentsZ"`
 }
 
 type CarMotionVelocity struct {
@@ -162,13 +162,13 @@ type InputExtended struct {
 
 // PlayerTelemetry mirrors PacketMain's player-side fields (session lives on Race).
 type PlayerTelemetry struct {
-	MarshalFlagsPlayer             uint16                    `json:"marshalFlagsPlayer"`
-	ParticipantPlayerLeaderboard   ParticipantLeaderboard    `json:"participantPlayerLeaderboard"`
-	ParticipantPlayerTiming        ParticipantTiming         `json:"participantPlayerTiming"`
-	ParticipantPlayerTimingSectors ParticipantTimingSectors  `json:"participantPlayerTimingSectors"`
-	ParticipantPlayerInfo          ParticipantInfo           `json:"participantPlayerInfo"`
-	ParticipantPlayerDamage        ParticipantDamage         `json:"participantPlayerDamage"`
-	CarPlayer                      CarFull                   `json:"carPlayer"`
-	PlayerStatusFlags              uint16                    `json:"playerStatusFlags"`
-	InputExtended                  InputExtended             `json:"inputExtended"`
+	MarshalFlagsPlayer             uint16                   `json:"marshalFlagsPlayer"`
+	ParticipantPlayerLeaderboard   ParticipantLeaderboard   `json:"participantPlayerLeaderboard"`
+	ParticipantPlayerTiming        ParticipantTiming        `json:"participantPlayerTiming"`
+	ParticipantPlayerTimingSectors ParticipantTimingSectors `json:"participantPlayerTimingSectors"`
+	ParticipantPlayerInfo          ParticipantInfo          `json:"participantPlayerInfo"`
+	ParticipantPlayerDamage        ParticipantDamage        `json:"participantPlayerDamage"`
+	CarPlayer                      CarFull                  `json:"carPlayer"`
+	PlayerStatusFlags              uint16                   `json:"playerStatusFlags"`
+	InputExtended                  InputExtended            `json:"inputExtended"`
 }

@@ -57,7 +57,7 @@ func TestParseMainCarAndSession(t *testing.T) {
 	b := make([]byte, PacketMainSize)
 	copy(b, Signature)
 	b[4] = 0
-	b[5] = 32 // in race
+	b[5] = 32                                                   // in race
 	binary.LittleEndian.PutUint16(b[MainMarshalFlags:], 0x0001) // green
 	binary.LittleEndian.PutUint32(b[10:], 5000)
 
@@ -132,7 +132,7 @@ func TestParseTimingSectorsLeaderboardDamage(t *testing.T) {
 	binary.LittleEndian.PutUint32(tb[15+4:], 50) // penalty
 	binary.LittleEndian.PutUint32(tb[15+8:], 2222)
 	binary.LittleEndian.PutUint32(tb[15+12:], 3333)
-	tb[15+16] = 2 // lapBest
+	tb[15+16] = 2                                         // lapBest
 	binary.LittleEndian.PutUint32(tb[15+17:], 0xffffff9c) // int32(-100)
 	binary.LittleEndian.PutUint32(tb[15+21:], 200)
 	putf(tb, 15+25, 0.42)
