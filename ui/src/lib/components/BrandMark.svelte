@@ -10,7 +10,7 @@
 </script>
 
 <svg
-	class="brand-mark {className}"
+	class="brand-mark block shrink-0 {className}"
 	width={size}
 	height={size}
 	viewBox="0 0 1248 1248"
@@ -39,10 +39,3 @@
 		/>
 	</g>
 </svg>
-
-<style>
-	.brand-mark {
-		display: block;
-		flex-shrink: 0;
-	}
-</style>

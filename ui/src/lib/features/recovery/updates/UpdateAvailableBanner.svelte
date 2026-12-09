@@ -16,11 +16,15 @@
 	let versionLabel = $derived(`v${(latest || 'update').replace(/^v/i, '')}`);
 </script>
 
-<div class="update-banner" role="status" aria-live="polite">
-	<p class="update-banner-copy">
+<div
+	class="update-banner fixed right-[max(0.75rem,env(safe-area-inset-right))] bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[60] flex max-w-[min(26rem,calc(100vw-1.5rem))] flex-wrap items-center gap-x-[0.85rem] gap-y-[0.65rem] rounded-container border border-surface-300-700 bg-surface-50-900 px-4 py-[0.85rem] shadow-[0_10px_30px_color-mix(in_oklab,#000_22%,transparent)]"
+	role="status"
+	aria-live="polite"
+>
+	<p class="m-0 text-[0.95rem] text-surface-800-200">
 		Update <span class="font-mono">{versionLabel}</span> available
 	</p>
-	<div class="update-banner-actions">
+	<div class="ml-auto flex flex-wrap items-center gap-2">
 		<button
 			type="button"
 			class="btn preset-filled-success-500 gap-0 overflow-hidden p-0"
@@ -52,34 +56,3 @@
 		</button>
 	</div>
 </div>
-
-<style>
-	.update-banner {
-		position: fixed;
-		right: max(0.75rem, env(safe-area-inset-right));
-		bottom: max(0.75rem, env(safe-area-inset-bottom));
-		z-index: 60;
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.65rem 0.85rem;
-		max-width: min(26rem, calc(100vw - 1.5rem));
-		padding: 0.85rem 1rem;
-		border-radius: var(--radius-container, 0.75rem);
-		border: 1px solid light-dark(var(--color-surface-300, #ccc), var(--color-surface-700, #333));
-		background: light-dark(var(--color-surface-50, #fff), var(--color-surface-900, #161616));
-		box-shadow: 0 10px 30px color-mix(in oklab, #000 22%, transparent);
-	}
-	.update-banner-copy {
-		margin: 0;
-		font-size: 0.95rem;
-		color: light-dark(var(--color-surface-800, #222), var(--color-surface-200, #ddd));
-	}
-	.update-banner-actions {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.5rem;
-		margin-left: auto;
-	}
-</style>

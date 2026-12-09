@@ -5,34 +5,16 @@
 	let { fading = false }: { fading?: boolean } = $props();
 </script>
 
-<div class="boot-splash" class:fading role="status" aria-live="polite" aria-label="Loading WreckScope">
-	<div class="boot-splash-brand">
+<div
+	class="fixed inset-0 z-[100] grid place-items-center transition-opacity duration-[280ms] ease-in-out bg-[light-dark(var(--color-surface-100,#f4f6f8),var(--color-surface-950,#111820))] {fading
+		? 'pointer-events-none opacity-0'
+		: ''}"
+	role="status"
+	aria-live="polite"
+	aria-label="Loading WreckScope"
+>
+	<div class="grid justify-items-center gap-[0.85rem]">
 		<BrandMark size={72} />
-		<BrandWordmark class="boot-splash-word" />
+		<BrandWordmark class="text-[1.35rem] tracking-[0.04em]" />
 	</div>
 </div>
-
-<style>
-	.boot-splash {
-		position: fixed;
-		inset: 0;
-		z-index: 100;
-		display: grid;
-		place-items: center;
-		background: light-dark(var(--color-surface-100, #f4f6f8), var(--color-surface-950, #111820));
-		transition: opacity 280ms ease;
-	}
-	.boot-splash.fading {
-		opacity: 0;
-		pointer-events: none;
-	}
-	.boot-splash-brand {
-		display: grid;
-		justify-items: center;
-		gap: 0.85rem;
-	}
-	.boot-splash-brand :global(.boot-splash-word) {
-		font-size: 1.35rem;
-		letter-spacing: 0.04em;
-	}
-</style>

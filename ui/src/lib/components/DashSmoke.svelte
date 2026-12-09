@@ -16,9 +16,9 @@
 </script>
 
 <div
-	class="dash-smoke"
-	class:heavy
-	class:contained
+	class="dash-smoke grid place-items-center p-4 pointer-events-auto {contained
+		? 'absolute inset-0 z-20'
+		: 'fixed inset-0 z-[70]'} {heavy ? 'dash-smoke-heavy' : ''}"
 	role={message ? 'status' : 'presentation'}
 	aria-live={message ? 'polite' : undefined}
 >
@@ -38,21 +38,11 @@
 </div>
 
 <style>
+	/* Theme-aware dim + toast chrome — keep light-dark / color-mix here. */
 	.dash-smoke {
-		position: fixed;
-		inset: 0;
-		z-index: 70;
-		display: grid;
-		place-items: center;
-		padding: 1rem;
 		background: color-mix(in oklab, var(--color-surface-950, #0b0b0b) 68%, transparent);
-		pointer-events: auto;
 	}
-	.dash-smoke.contained {
-		position: absolute;
-		z-index: 20;
-	}
-	.dash-smoke.heavy {
+	.dash-smoke.dash-smoke-heavy {
 		background: color-mix(in oklab, var(--color-surface-950, #0b0b0b) 78%, transparent);
 	}
 	.msg {

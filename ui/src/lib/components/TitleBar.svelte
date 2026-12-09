@@ -91,36 +91,42 @@
 </script>
 
 {#if show}
-	<header class="title-bar" aria-label="Window">
+	<header
+		class="title-bar flex h-10 shrink-0 items-stretch select-none border-b border-surface-300-700 bg-surface-50-900 text-surface-800-200"
+		aria-label="Window"
+	>
 		<div
-			class="title-bar-drag"
+			class="title-bar-drag flex min-w-0 flex-1 items-center gap-[0.55rem] px-3"
 			role="presentation"
 			ondblclick={() => {
 				if (windowReady) void toggleMaximise();
 			}}
 		>
-			<BrandMark size={22} class="title-bar-mark" />
-			<BrandWordmark class="title-bar-word" />
+			<BrandMark size={22} class="title-bar-mark shrink-0" />
+			<BrandWordmark class="title-bar-word text-[0.78rem] leading-none tracking-[0.04em]" />
 			<span
-				class="conn-dot"
+				class="conn-dot ml-[0.15rem] inline-grid size-[1.05rem] shrink-0 place-items-center rounded-full border-[1.5px] border-transparent box-border"
 				data-state={connection}
 				role="status"
 				aria-label={showCount ? `${connectionLabel}, ${connectionCount} cars` : connectionLabel}
 				title={showCount ? `${connectionLabel} · ${connectionCount} cars` : connectionLabel}
 			>
-				{#if showCount}<span class="conn-count">{connectionCount}</span>{/if}
+				{#if showCount}<span class="conn-count text-[0.55rem] font-extrabold leading-none tabular-nums text-surface-50-950">{connectionCount}</span>{/if}
 			</span>
 		</div>
 		{#if actions}
-			<div class="title-bar-actions">
+			<div class="title-bar-actions flex items-center gap-[0.15rem] px-1 [&_.btn-icon]:size-8">
 				{@render actions()}
 			</div>
-			<div class="title-bar-divider" aria-hidden="true"></div>
+			<div
+				class="title-bar-divider mx-0 ml-[0.15rem] h-[1.15rem] w-px self-center bg-surface-300-700"
+				aria-hidden="true"
+			></div>
 		{/if}
-		<div class="title-bar-window">
+		<div class="title-bar-window flex shrink-0 items-stretch">
 			<button
 				type="button"
-				class="title-bar-btn"
+				class="title-bar-btn m-0 grid w-11 cursor-pointer place-items-center border-0 bg-transparent p-0 text-inherit [&_svg]:size-[0.7rem]"
 				aria-label="Minimise"
 				title="Minimise"
 				disabled={!windowReady}
@@ -132,7 +138,7 @@
 			</button>
 			<button
 				type="button"
-				class="title-bar-btn"
+				class="title-bar-btn m-0 grid w-11 cursor-pointer place-items-center border-0 bg-transparent p-0 text-inherit [&_svg]:size-[0.7rem]"
 				aria-label={maximised ? 'Restore' : 'Maximise'}
 				title={maximised ? 'Restore' : 'Maximise'}
 				disabled={!windowReady}
@@ -163,7 +169,7 @@
 			</button>
 			<button
 				type="button"
-				class="title-bar-btn title-bar-close"
+				class="title-bar-btn title-bar-close m-0 grid w-11 cursor-pointer place-items-center border-0 bg-transparent p-0 text-inherit [&_svg]:size-[0.7rem]"
 				aria-label="Close"
 				title="Close"
 				disabled={!windowReady}
@@ -183,76 +189,58 @@
 {/if}
 
 <style>
-	.title-bar {
-		display: flex;
-		align-items: stretch;
-		height: 2.5rem;
-		flex: none;
-		background: light-dark(var(--color-surface-50), var(--color-surface-900));
-		border-bottom: 1px solid light-dark(var(--color-surface-300), var(--color-surface-700));
-		color: light-dark(var(--color-surface-800), var(--color-surface-200));
-		user-select: none;
-	}
+	/* Wails drag regions + connection/theme colors that Tailwind can't express cleanly. */
 	.title-bar-drag {
 		--wails-draggable: drag;
 		app-region: drag;
-		display: flex;
-		align-items: center;
-		gap: 0.55rem;
-		min-width: 0;
-		flex: 1;
-		padding: 0 0.75rem;
 	}
-	.title-bar-drag :global(.title-bar-mark) {
-		flex: none;
-	}
-	.title-bar-drag :global(.title-bar-word) {
-		font-size: 0.78rem;
-		letter-spacing: 0.04em;
-		line-height: 1;
-	}
-	.conn-dot {
+	.conn-dot,
+	.title-bar-actions,
+	.title-bar-window {
 		--wails-draggable: no-drag;
 		app-region: no-drag;
-		flex: none;
-		display: inline-grid;
-		place-items: center;
-		width: 1.05rem;
-		height: 1.05rem;
-		margin-left: 0.15rem;
-		border-radius: 999px;
-		box-sizing: border-box;
-		border: 1.5px solid transparent;
+	}
+	.conn-dot {
 		background: light-dark(var(--color-surface-400), var(--color-surface-600));
-		box-shadow: 0 0 0 2px color-mix(in oklab, light-dark(var(--color-surface-400), var(--color-surface-600)) 28%, transparent);
+		box-shadow: 0 0 0 2px
+			color-mix(
+				in oklab,
+				light-dark(var(--color-surface-400), var(--color-surface-600)) 28%,
+				transparent
+			);
 	}
 	.conn-dot[data-state='live'],
 	.conn-dot[data-state='demo'] {
 		background: light-dark(var(--color-success-600), var(--color-success-400));
 		box-shadow: 0 0 0 2px
-			color-mix(in oklab, light-dark(var(--color-success-600), var(--color-success-400)) 30%, transparent);
+			color-mix(
+				in oklab,
+				light-dark(var(--color-success-600), var(--color-success-400)) 30%,
+				transparent
+			);
 	}
 	.conn-dot[data-state='waiting'] {
 		background: light-dark(var(--color-warning-500), var(--color-warning-400));
 		box-shadow: 0 0 0 2px
-			color-mix(in oklab, light-dark(var(--color-warning-500), var(--color-warning-400)) 28%, transparent);
+			color-mix(
+				in oklab,
+				light-dark(var(--color-warning-500), var(--color-warning-400)) 28%,
+				transparent
+			);
 	}
 	.conn-dot[data-state='stale'] {
 		background: light-dark(var(--color-warning-700), var(--color-warning-300));
 		box-shadow: 0 0 0 2px
-			color-mix(in oklab, light-dark(var(--color-warning-700), var(--color-warning-300)) 28%, transparent);
+			color-mix(
+				in oklab,
+				light-dark(var(--color-warning-700), var(--color-warning-300)) 28%,
+				transparent
+			);
 	}
 	.conn-dot[data-state='offline'] {
 		background: light-dark(var(--color-error-600), var(--color-error-400));
 		box-shadow: 0 0 0 2px
 			color-mix(in oklab, light-dark(var(--color-error-600), var(--color-error-400)) 30%, transparent);
-	}
-	.conn-count {
-		font-size: 0.55rem;
-		font-weight: 800;
-		line-height: 1;
-		color: light-dark(var(--color-surface-50), var(--color-surface-950));
-		font-variant-numeric: tabular-nums;
 	}
 	.conn-dot:not(:has(.conn-count)) {
 		width: 0.7rem;
@@ -262,47 +250,6 @@
 		width: 1.15rem;
 		height: 1.15rem;
 		min-width: 1.15rem;
-	}
-	.title-bar-actions {
-		--wails-draggable: no-drag;
-		app-region: no-drag;
-		display: flex;
-		align-items: center;
-		gap: 0.15rem;
-		padding-inline: 0.25rem;
-	}
-	.title-bar-actions :global(.btn-icon) {
-		width: 2rem;
-		height: 2rem;
-	}
-	.title-bar-divider {
-		width: 1px;
-		align-self: center;
-		height: 1.15rem;
-		margin-inline: 0.15rem 0;
-		background: light-dark(var(--color-surface-300), var(--color-surface-700));
-	}
-	.title-bar-window {
-		--wails-draggable: no-drag;
-		app-region: no-drag;
-		display: flex;
-		align-items: stretch;
-		flex: none;
-	}
-	.title-bar-btn {
-		display: grid;
-		place-items: center;
-		width: 2.75rem;
-		margin: 0;
-		padding: 0;
-		border: 0;
-		background: transparent;
-		color: inherit;
-		cursor: pointer;
-	}
-	.title-bar-btn svg {
-		width: 0.7rem;
-		height: 0.7rem;
 	}
 	.title-bar-btn:hover {
 		background: light-dark(

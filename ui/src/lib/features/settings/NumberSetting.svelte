@@ -54,7 +54,7 @@
 		<input
 			bind:this={inputEl}
 			{id}
-			class="input unit-input w-full min-w-0 pr-12 tabular-nums"
+			class="input w-full min-w-0 appearance-none pr-12 tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:m-0 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:m-0 [&::-webkit-outer-spin-button]:appearance-none"
 			type="number"
 			{min}
 			{max}
@@ -73,14 +73,3 @@
 	</div>
 	<p id={id + '-help'} class="sr-only">{help}</p>
 </div>
-
-<style>
-	.unit-input {
-		appearance: textfield;
-	}
-	.unit-input::-webkit-inner-spin-button,
-	.unit-input::-webkit-outer-spin-button {
-		appearance: none;
-		margin: 0;
-	}
-</style>

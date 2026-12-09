@@ -146,9 +146,9 @@
 					{#if desktopBridge}
 						<section
 							bind:this={configSectionEl}
-							class="config-section min-w-0 space-y-3"
-							class:opacity-60={configBusy}
-							class:needs-attention={configHighlighted}
+							class="config-section min-w-0 space-y-3 {configBusy ? 'opacity-60' : ''} {configHighlighted
+								? 'rounded-container p-3 shadow-[0_0_0_2px_var(--color-error-500)]'
+								: ''}"
 						>
 							<header
 								class="flex items-center gap-2 border-b border-surface-300-700/60 pb-1.5 text-sm font-semibold"
@@ -181,10 +181,12 @@
 								</span>
 								<div class="flex min-w-0 flex-wrap items-center gap-2">
 									<input
-										class="input config-path-input min-h-10 min-w-0 flex-1 cursor-pointer font-mono text-xs"
-										class:is-ok={configPathTone === 'ok'}
-										class:is-bad={configPathTone === 'bad' ||
-											(configNeedsAttention && !configPathSelected)}
+										class="input config-path-input min-h-10 min-w-0 flex-1 cursor-pointer font-mono text-xs {configPathTone ===
+										'ok'
+											? '!border-success-500 shadow-[0_0_0_1px_var(--color-success-500)]'
+											: configPathTone === 'bad' || (configNeedsAttention && !configPathSelected)
+												? '!border-error-500 shadow-[0_0_0_1px_var(--color-error-500)]'
+												: ''}"
 										type="text"
 										readonly
 										spellcheck="false"
@@ -208,7 +210,7 @@
 									{#if configShowConfigure}
 										<button
 											type="button"
-											class="btn preset-filled-primary-500 config-action-attention min-h-10 shrink-0"
+											class="btn preset-filled-primary-500 config-action-attention min-h-10 shrink-0 shadow-[0_0_0_2px_var(--color-primary-500)]"
 											disabled={configBusy}
 											onclick={onConfigureTelemetry}
 											>{configBusy ? 'Working…' : 'Configure'}</button
@@ -217,7 +219,7 @@
 									{#if configShowFind}
 										<button
 											type="button"
-											class="btn-icon preset-filled-primary-500 config-action-attention shrink-0"
+											class="btn-icon preset-filled-primary-500 config-action-attention shrink-0 shadow-[0_0_0_2px_var(--color-primary-500)]"
 											disabled={configBusy}
 											aria-label="Find Wreckfest 2 telemetry config"
 											title="Find Wreckfest 2 telemetry config"
@@ -246,7 +248,7 @@
 						</section>
 					{/if}
 
-					<section class="min-w-0 space-y-3" class:settings-secondary={settingsSecondary}>
+					<section class="min-w-0 space-y-3 {settingsSecondary ? 'opacity-55' : ''}">
 						<header
 							class="flex items-center gap-2 border-b border-surface-300-700/60 pb-1.5 text-sm font-semibold"
 						>
@@ -271,7 +273,7 @@
 						/>
 					</section>
 
-					<section class="min-w-0 space-y-3" class:settings-secondary={settingsSecondary}>
+					<section class="min-w-0 space-y-3 {settingsSecondary ? 'opacity-55' : ''}">
 						<header
 							class="flex items-center gap-2 border-b border-surface-300-700/60 pb-1.5 text-sm font-semibold"
 						>
@@ -335,10 +337,7 @@
 				</div>
 
 				<div class="min-w-0 space-y-6">
-					<section
-						class="@container min-w-0 space-y-3"
-						class:settings-secondary={settingsSecondary}
-					>
+					<section class="@container min-w-0 space-y-3 {settingsSecondary ? 'opacity-55' : ''}">
 						<header
 							class="flex items-center gap-2 border-b border-surface-300-700/60 pb-1.5 text-sm font-semibold"
 						>
@@ -417,25 +416,3 @@
 		{#if notice}<p role="alert" class="mt-4 text-sm text-error-700-300">{notice}</p>{/if}
 	</ResponsiveDialogContent>
 </Dialog>
-
-<style>
-	:global(input.config-path-input.is-ok) {
-		border-color: var(--color-success-500) !important;
-		box-shadow: 0 0 0 1px var(--color-success-500);
-	}
-	:global(input.config-path-input.is-bad) {
-		border-color: var(--color-error-500) !important;
-		box-shadow: 0 0 0 1px var(--color-error-500);
-	}
-	.config-section.needs-attention {
-		border-radius: var(--radius-container, 0.75rem);
-		box-shadow: 0 0 0 2px var(--color-error-500);
-		padding: 0.75rem;
-	}
-	:global(.config-action-attention) {
-		box-shadow: 0 0 0 2px var(--color-primary-500);
-	}
-	.settings-secondary {
-		opacity: 0.55;
-	}
-</style>

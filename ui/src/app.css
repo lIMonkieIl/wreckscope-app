@@ -89,7 +89,7 @@ body.map-open {
 }
 .brandline small,
 .brandline strong,
-.brandline :global(.brand-wordmark) {
+.brandline .brand-wordmark {
 	display: block;
 }
 .brand-bull {
@@ -276,7 +276,7 @@ label:has(input:focus-visible) {
 	letter-spacing: 0.15em;
 }
 .brandline strong,
-.brandline :global(.brand-wordmark) {
+.brandline .brand-wordmark {
 	font-size: 1.1rem;
 	font-weight: 800;
 	text-transform: uppercase;
@@ -373,7 +373,7 @@ label:has(input:focus-visible) {
 	flex-shrink: 0;
 }
 .brand-copy > :is(small, strong),
-.brand-copy > :global(.brand-wordmark) {
+.brand-copy > .brand-wordmark {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -388,7 +388,7 @@ label:has(input:focus-visible) {
 		gap: calc(var(--spacing) * 2);
 	}
 	.brandline strong,
-	.brandline :global(.brand-wordmark) {
+	.brandline .brand-wordmark {
 		font-size: 0.85rem;
 	}
 	.brand-bull {

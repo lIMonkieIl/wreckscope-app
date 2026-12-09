@@ -1236,7 +1236,7 @@
 		</header>
 	{/if}
 	<main
-		class="race-content"
+		class="race-content relative"
 		class:is-smoked={configSmoke}
 		aria-hidden={configSmoke && !settingsOpen}
 	>
@@ -1319,9 +1319,6 @@
 		user-select: none;
 	}
 	/* Desktop: dim content only; Settings gear stays clickable. Dialogs z-[100] above header. */
-	.race-content {
-		position: relative;
-	}
 	.race-content.is-smoked :global(> :not(.dash-smoke)) {
 		filter: brightness(0.58) saturate(0.72);
 		pointer-events: none;

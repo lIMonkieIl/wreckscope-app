@@ -30,43 +30,15 @@
 	});
 </script>
 
-<div class="app-shell" class:app-shell-desktop={desktopShell}>
+<div
+	class="flex min-h-dvh min-w-0 flex-col {desktopShell ? 'h-dvh overflow-hidden' : ''}"
+>
 	{#if showSplash}
 		<BootSplash fading={splashFading} />
 	{/if}
-	<div class="app-shell-body">
+	<div
+		class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden [&_.race-shell]:flex [&_.race-shell]:min-h-0 [&_.race-shell]:flex-1 [&_.race-shell]:flex-col [&_.race-content]:min-h-0 [&_.race-content]:flex-1 [&_.race-content]:overflow-auto"
+	>
 		<RecoveryDashboard />
 	</div>
 </div>
-
-<style>
-	.app-shell {
-		display: flex;
-		flex-direction: column;
-		min-height: 100dvh;
-		min-width: 0;
-	}
-	.app-shell-desktop {
-		height: 100dvh;
-		overflow: hidden;
-	}
-	.app-shell-body {
-		flex: 1;
-		min-height: 0;
-		min-width: 0;
-		display: flex;
-		flex-direction: column;
-		overflow: hidden;
-	}
-	.app-shell-body :global(.race-shell) {
-		flex: 1;
-		min-height: 0;
-		display: flex;
-		flex-direction: column;
-	}
-	.app-shell-body :global(.race-content) {
-		flex: 1;
-		min-height: 0;
-		overflow: auto;
-	}
-</style>
