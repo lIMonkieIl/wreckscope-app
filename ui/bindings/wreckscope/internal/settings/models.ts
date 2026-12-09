@@ -27,4 +27,9 @@ export interface Settings {
     "view": string;
     "telemetryConfigPath"?: string;
     "setupCompleted": boolean;
+
+    /**
+     * LanEnabled: Device/phone companion HTTP. Off by default (WR-71); Device dialog opts in.
+     */
+    "lanEnabled": boolean;
 }

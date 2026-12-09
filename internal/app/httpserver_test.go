@@ -8,13 +8,37 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
+
+	"wreckscope/internal/settings"
 )
 
 //go:embed all:ui/dist
 var lanTestAssets embed.FS
+
+func waitLAN(t *testing.T, app *App, timeout time.Duration) string {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if app.httpListening() {
+			base := "http://127.0.0.1:" + strconv.Itoa(app.httpPort)
+			resp, err := http.Get(base + "/api/health")
+			if err == nil {
+				body, _ := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				if resp.StatusCode == 200 && string(body) == "ok" {
+					return base
+				}
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("LAN server did not become ready")
+	return ""
+}
 
 func TestLANHTTPInteractive(t *testing.T) {
 	app := New(lanTestAssets)
@@ -23,6 +47,7 @@ func TestLANHTTPInteractive(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	app.ctx = ctx
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -31,30 +56,8 @@ func TestLANHTTPInteractive(t *testing.T) {
 	app.httpPort = ln.Addr().(*net.TCPAddr).Port
 	_ = ln.Close()
 
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		app.startHTTP(ctx)
-	}()
-
-	base := ""
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		base = "http://127.0.0.1:" + strconv.Itoa(app.httpPort)
-		resp, err := http.Get(base + "/api/health")
-		if err == nil {
-			body, _ := io.ReadAll(resp.Body)
-			resp.Body.Close()
-			if resp.StatusCode == 200 && string(body) == "ok" {
-				break
-			}
-		}
-		base = ""
-		time.Sleep(50 * time.Millisecond)
-	}
-	if base == "" {
-		t.Fatal("LAN server did not become ready")
-	}
+	app.startLAN(ctx)
+	base := waitLAN(t, app, 3*time.Second)
 
 	resp, err := http.Get(base + "/")
 	if err != nil {
@@ -107,14 +110,14 @@ func TestLANHTTPInteractive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var settings map[string]interface{}
-	if err := json.NewDecoder(resp.Body).Decode(&settings); err != nil {
+	var gotSettings map[string]interface{}
+	if err := json.NewDecoder(resp.Body).Decode(&gotSettings); err != nil {
 		resp.Body.Close()
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if settings["theme"] != "wreckscope" || settings["mode"] != "system" {
-		t.Fatalf("default settings=%v", settings)
+	if gotSettings["theme"] != "wreckscope" || gotSettings["mode"] != "system" {
+		t.Fatalf("default settings=%v", gotSettings)
 	}
 
 	req, err = http.NewRequest(http.MethodPost, base+"/api/appearance", bytes.NewBufferString(`{"theme":"pine","mode":"light"}`))
@@ -172,11 +175,15 @@ func TestLANHTTPInteractive(t *testing.T) {
 	}
 
 	cancel()
-	select {
-	case <-done:
-	case <-time.After(3 * time.Second):
-		t.Fatal("server did not shut down")
+	app.stopLAN()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if !app.httpListening() {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
+	t.Fatal("server did not shut down")
 }
 
 func TestPhoneAccessWithoutListen(t *testing.T) {
@@ -194,4 +201,61 @@ func TestPhoneAccessWithoutListen(t *testing.T) {
 	if access["error"] != "LAN dashboard port 8080 busy" {
 		t.Fatalf("error=%v", access["error"])
 	}
+}
+
+func TestPhoneAccessOffByDefault(t *testing.T) {
+	app := New(lanTestAssets)
+	access := app.PhoneAccess()
+	if access["lan"] != false {
+		t.Fatalf("lan=%v want false", access["lan"])
+	}
+	if access["listening"] != false {
+		t.Fatalf("listening=%v", access["listening"])
+	}
+	if _, ok := access["error"]; ok {
+		t.Fatalf("unexpected error when off: %v", access["error"])
+	}
+}
+
+func TestSetLanEnabledStartStop(t *testing.T) {
+	dir := t.TempDir()
+	settings.PathOverride = filepath.Join(dir, "settings.json")
+	t.Cleanup(func() { settings.PathOverride = "" })
+
+	app := New(lanTestAssets)
+	app.httpPort = 0
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	app.ctx = ctx
+
+	access, err := app.SetLanEnabled(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if access["lan"] != true {
+		t.Fatalf("lan=%v", access["lan"])
+	}
+	_ = waitLAN(t, app, 3*time.Second)
+	if !app.GetSettings().LanEnabled {
+		t.Fatal("settings.LanEnabled not persisted true")
+	}
+
+	access, err = app.SetLanEnabled(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if access["lan"] != false || access["listening"] != false {
+		t.Fatalf("access after disable=%v", access)
+	}
+	if app.GetSettings().LanEnabled {
+		t.Fatal("settings.LanEnabled not persisted false")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if !app.httpListening() {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("still listening after disable")
 }

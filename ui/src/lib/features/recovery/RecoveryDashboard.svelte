@@ -3,10 +3,12 @@
 	import {
 		getPhoneAccess,
 		saveDetectionSettings,
+		setLanEnabled,
 		setMode,
 		subscribeTelemetry,
 		toggleMedic,
 	} from './client';
+	import type { PhoneAccess } from './telemetry';
 	import {
 		browseTelemetryConfig,
 		completeSetup,
@@ -72,7 +74,10 @@
 		theme: 'wreckscope',
 		mode: 'system',
 		view: 'recovery',
+		lanEnabled: false,
 	};
+
+	type DeviceListenState = 'off' | 'online' | 'error';
 
 	function normalizeView(value?: string): DashboardView {
 		return value === 'race' ? 'race' : 'recovery';
@@ -179,7 +184,10 @@
 	}
 	let notice = $state(''),
 		qrURL = $state(''),
-		qrStatus = $state('');
+		qrStatus = $state(''),
+		deviceListenState = $state<DeviceListenState>('off'),
+		deviceBusy = $state(false),
+		deviceWarn = $state('');
 	let configPath = $state('');
 	let configNotice = $state('');
 	let configHasBackup = $state(false);
@@ -1073,29 +1081,96 @@
 			updateBannerDismissed = updateBannerLatest;
 		}
 	}
+	function applyDeviceAccess(access: PhoneAccess) {
+		if (!access.lan) {
+			deviceListenState = 'off';
+			qrURL = '';
+			qrStatus = '';
+			return;
+		}
+		if (access.listening) {
+			deviceListenState = 'online';
+			const address = access.urls?.[0];
+			if (address) {
+				qrURL = new URL(address).origin;
+				qrStatus = '';
+				return;
+			}
+			deviceListenState = 'error';
+			qrURL = '';
+			qrStatus = access.error || 'No primary private IPv4 address found.';
+			return;
+		}
+		deviceListenState = 'error';
+		qrURL = '';
+		qrStatus = access.error || 'LAN dashboard is not listening';
+	}
+
+	async function refreshDeviceListenState() {
+		if (!desktopBridge) {
+			deviceListenState = 'off';
+			return;
+		}
+		try {
+			applyDeviceAccess(await getPhoneAccess());
+		} catch {
+			deviceListenState = liveSettings.lanEnabled ? 'error' : 'off';
+		}
+	}
+
 	async function showPhone(open: boolean) {
 		phoneOpen = open;
+		deviceWarn = '';
 		if (!open) return;
 		qrURL = '';
 		qrStatus = 'Loading…';
 		try {
-			const access = await getPhoneAccess();
-			if (access.listening === false) {
-				qrStatus = access.error || 'LAN dashboard is not listening';
-				return;
+			applyDeviceAccess(await getPhoneAccess());
+			if (!liveSettings.lanEnabled && deviceListenState === 'off') {
+				qrStatus = '';
 			}
-			const address = access.urls?.[0];
-			if (address) {
-				qrURL = new URL(address).origin;
-				return;
-			}
-			qrStatus = access.lan
-				? access.error || 'No primary private IPv4 address found.'
-				: 'Phone access is off.';
 		} catch {
-			qrStatus = 'Could not load the phone link.';
+			qrStatus = 'Could not load Device view.';
+			deviceListenState = liveSettings.lanEnabled ? 'error' : 'off';
 		}
 	}
+
+	async function enableDeviceView() {
+		deviceBusy = true;
+		deviceWarn = '';
+		qrStatus = 'Starting…';
+		try {
+			applyDeviceAccess(await setLanEnabled(true));
+		} catch {
+			qrStatus = 'Could not enable.';
+			deviceListenState = 'error';
+		} finally {
+			deviceBusy = false;
+		}
+	}
+
+	async function disableDeviceView() {
+		deviceBusy = true;
+		deviceWarn = 'Connected phones will drop.';
+		try {
+			applyDeviceAccess(await setLanEnabled(false));
+			deviceWarn = '';
+		} catch {
+			qrStatus = 'Could not disable.';
+		} finally {
+			deviceBusy = false;
+		}
+	}
+
+	$effect(() => {
+		if (!desktopBridge) return;
+		const enabled = !!liveSettings.lanEnabled;
+		if (!enabled) {
+			deviceListenState = 'off';
+			return;
+		}
+		void refreshDeviceListenState();
+	});
 </script>
 
 <svelte:head><title>WreckScope</title></svelte:head>
@@ -1134,13 +1209,41 @@
 				onOpenChange={({ open }) => showPhone(open)}
 			>
 				<Dialog.Trigger
-					class="btn-icon preset-ghost"
-					aria-label="Device view"
-					title="Device view"><ControlIcon name="device" /></Dialog.Trigger
+					class="btn-icon preset-ghost device-listen-btn"
+					data-state={deviceListenState}
+					aria-label={deviceListenState === 'online'
+						? 'Device view, online'
+						: deviceListenState === 'error'
+							? 'Device view, error'
+							: 'Device view, off'}
+					title={deviceListenState === 'online'
+						? 'Device view · online'
+						: deviceListenState === 'error'
+							? 'Device view · error'
+							: 'Device view · off'}
 				>
+					<span class="device-listen-dot" data-state={deviceListenState} aria-hidden="true"></span>
+					<ControlIcon name="device" />
+				</Dialog.Trigger>
 				<ResponsiveDialogContent title="Device view" width="sm:max-w-sm">
-					{#if qrURL}
-						<div class="grid justify-items-center gap-3">
+					{#if deviceListenState === 'off'}
+						<div class="min-w-0">
+							{#if qrStatus}
+								<p role="status" class="mb-3 text-sm text-surface-700-300">{qrStatus}</p>
+							{/if}
+							<div class="flex justify-end">
+								<button
+									type="button"
+									class="btn preset-filled-primary-500"
+									disabled={deviceBusy}
+									onclick={() => void enableDeviceView()}
+								>
+									{deviceBusy ? 'Working…' : 'Enable'}
+								</button>
+							</div>
+						</div>
+					{:else if qrURL}
+						<div class="grid min-w-0 justify-items-center gap-4">
 							<QrCode value={qrURL} encoding={{ ecc: 'H' }} class="grid w-full place-items-center">
 								<QrCode.Frame class="device-qr" aria-label="Phone dashboard QR code">
 									<QrCode.Pattern fill="#090909" />
@@ -1151,8 +1254,43 @@
 									<BrandMark size={22} />
 								</QrCode.Overlay>
 							</QrCode>
+							<p
+								class="w-full truncate text-center font-mono text-xs text-surface-700-300"
+								title={qrURL}
+							>
+								{qrURL}
+							</p>
+							{#if deviceWarn}
+								<p role="status" class="w-full text-sm text-warning-700-300">{deviceWarn}</p>
+							{/if}
+							<div class="flex w-full justify-end">
+								<button
+									type="button"
+									class="btn preset-ghost"
+									disabled={deviceBusy}
+									onclick={() => void disableDeviceView()}
+								>
+									{deviceBusy ? 'Working…' : 'Disable'}
+								</button>
+							</div>
 						</div>
-					{:else}<p role="status">{qrStatus}</p>{/if}
+					{:else}
+						<div class="min-w-0">
+							<p role="status" class="mb-3 text-sm text-surface-700-300">
+								{qrStatus || 'Starting…'}
+							</p>
+							<div class="flex justify-end">
+								<button
+									type="button"
+									class="btn preset-ghost"
+									disabled={deviceBusy}
+									onclick={() => void disableDeviceView()}
+								>
+									{deviceBusy ? 'Working…' : 'Disable'}
+								</button>
+							</div>
+						</div>
+					{/if}
 				</ResponsiveDialogContent>
 			</Dialog>
 		{/if}
@@ -1365,5 +1503,40 @@
 		line-height: 1;
 		color: light-dark(var(--color-surface-50), var(--color-surface-950));
 		font-variant-numeric: tabular-nums;
+	}
+
+	/* Dialog.Trigger is a child component — badge mirrors title-bar conn-dot tokens. */
+	:global(.device-listen-btn) {
+		position: relative;
+	}
+	:global(.device-listen-dot) {
+		position: absolute;
+		top: 0.42rem;
+		right: 0.42rem;
+		width: 0.45rem;
+		height: 0.45rem;
+		border-radius: 999px;
+		pointer-events: none;
+		background: light-dark(var(--color-surface-400), var(--color-surface-600));
+		box-shadow: 0 0 0 2px
+			color-mix(
+				in oklab,
+				light-dark(var(--color-surface-400), var(--color-surface-600)) 28%,
+				transparent
+			);
+	}
+	:global(.device-listen-dot[data-state='online']) {
+		background: light-dark(var(--color-success-600), var(--color-success-400));
+		box-shadow: 0 0 0 2px
+			color-mix(
+				in oklab,
+				light-dark(var(--color-success-600), var(--color-success-400)) 30%,
+				transparent
+			);
+	}
+	:global(.device-listen-dot[data-state='error']) {
+		background: light-dark(var(--color-error-600), var(--color-error-400));
+		box-shadow: 0 0 0 2px
+			color-mix(in oklab, light-dark(var(--color-error-600), var(--color-error-400)) 30%, transparent);
 	}
 </style>

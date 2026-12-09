@@ -113,6 +113,7 @@ export async function saveDetectionSettings(settings: DetectionSettings) {
 	const prefs = {
 		...settings,
 		setupCompleted: settings.setupCompleted ?? false,
+		lanEnabled: settings.lanEnabled ?? false,
 	};
 	if (await useDesktopBridge()) {
 		const app = await loadApp();
@@ -129,4 +130,13 @@ export async function getPhoneAccess(): Promise<PhoneAccess> {
 	const response = await fetch('/api/access', { cache: 'no-store' });
 	if (!response.ok) throw new Error('Could not load the phone link.');
 	return (await response.json()) as PhoneAccess;
+}
+
+/** Opt in/out of Device view LAN HTTP (desktop only). */
+export async function setLanEnabled(enabled: boolean): Promise<PhoneAccess> {
+	if (!(await useDesktopBridge())) {
+		throw new Error('Device view is controlled on the PC.');
+	}
+	const app = await loadApp();
+	return (await app.SetLanEnabled(enabled)) as PhoneAccess;
 }

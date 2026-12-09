@@ -34,6 +34,8 @@ type App struct {
 	assets   embed.FS
 
 	httpServer *http.Server
+	httpCancel context.CancelFunc
+	httpMu     sync.Mutex
 	cancel     context.CancelFunc
 	stopOnce   sync.Once
 	wg         sync.WaitGroup
@@ -62,7 +64,7 @@ func New(assets embed.FS) *App {
 		signal:   make(chan struct{}, 1),
 		udpPort:  defaultUDPPort,
 		httpPort: defaultHTTPPort,
-		lan:      true, // LAN on by default
+		lan:      false, // Device view opt-in (WR-71)
 		assets:   assets,
 		streams:  map[*application.StreamConn]struct{}{},
 		sseWake:  map[chan struct{}]struct{}{},
@@ -107,7 +109,9 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 		log.Printf("Clear staged updates: %v", err)
 	}
 
-	a.wg.Add(4)
+	a.lan = a.engine.Settings().LanEnabled
+
+	a.wg.Add(3)
 	go func() {
 		defer a.wg.Done()
 		a.listenUDP(runCtx)
@@ -120,10 +124,9 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 		defer a.wg.Done()
 		a.emitLoop(runCtx)
 	}()
-	go func() {
-		defer a.wg.Done()
-		a.startHTTP(runCtx)
-	}()
+	if a.lan {
+		a.startLAN(runCtx)
+	}
 	go a.quietUpdateCheck()
 	return nil
 }
@@ -240,13 +243,14 @@ func (a *App) GetSettings() settings.Settings {
 }
 
 // SaveSettings persists shared settings. Empty telemetryConfigPath / setupCompleted
-// keep current values (UI forms omit them).
+// keep current values (UI forms omit them). LanEnabled is owned by SetLanEnabled.
 func (a *App) SaveSettings(prefs settings.Settings) (settings.Settings, error) {
 	current := a.engine.Settings()
 	if strings.TrimSpace(prefs.TelemetryConfigPath) == "" {
 		prefs.TelemetryConfigPath = current.TelemetryConfigPath
 	}
 	prefs.SetupCompleted = current.SetupCompleted
+	prefs.LanEnabled = current.LanEnabled
 	return a.persistSettings(prefs)
 }
 
@@ -276,6 +280,7 @@ func (a *App) CompleteSetup() (map[string]interface{}, error) {
 }
 
 // PhoneAccess: LAN phone URLs for the Device view QR. Full app, not view-only.
+// Multiple phones may share the same URL/QR.
 func (a *App) PhoneAccess() map[string]interface{} {
 	addresses := []string{}
 	listening := a.lan && a.httpListening()
@@ -288,16 +293,40 @@ func (a *App) PhoneAccess() map[string]interface{} {
 	a.listenMu.Lock()
 	httpErr := a.httpBindErr
 	a.listenMu.Unlock()
-	if a.lan && !listening {
+	if !a.lan {
+		return out
+	}
+	if !listening {
 		if httpErr != "" {
 			out["error"] = httpErr
 		} else {
 			out["error"] = "LAN dashboard is not listening"
 		}
-	} else if listening && len(addresses) == 0 {
+	} else if len(addresses) == 0 {
 		out["error"] = "No primary private IPv4 address found."
 	}
 	return out
+}
+
+// SetLanEnabled opts Device/phone companion HTTP on or off and persists the flag.
+func (a *App) SetLanEnabled(enabled bool) (map[string]interface{}, error) {
+	current := a.engine.Settings()
+	if current.LanEnabled != enabled {
+		current.LanEnabled = enabled
+		if _, err := a.persistSettings(current); err != nil {
+			return a.PhoneAccess(), err
+		}
+	}
+	a.lan = enabled
+	if enabled {
+		if a.ctx == nil {
+			return a.PhoneAccess(), errNoAppContext
+		}
+		a.startLAN(a.ctx)
+	} else {
+		a.stopLAN()
+	}
+	return a.PhoneAccess(), nil
 }
 
 func (a *App) TelemetryStatus() map[string]interface{} {

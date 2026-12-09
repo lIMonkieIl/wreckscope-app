@@ -17,6 +17,8 @@ type Settings struct {
 	View                string `json:"view"` // race | recovery
 	TelemetryConfigPath string `json:"telemetryConfigPath,omitempty"`
 	SetupCompleted      bool   `json:"setupCompleted"`
+	// LanEnabled: Device/phone companion HTTP. Off by default (WR-71); Device dialog opts in.
+	LanEnabled bool `json:"lanEnabled"`
 }
 
 // Default returns brand + detection defaults for a fresh install.
@@ -27,6 +29,7 @@ func Default() Settings {
 		Theme:     "wreckscope",
 		Mode:      "system",
 		View:      "recovery",
+		LanEnabled: false,
 	}
 }
 

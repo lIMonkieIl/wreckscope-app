@@ -16,9 +16,23 @@ import (
 	"wreckscope/internal/settings"
 )
 
-func (a *App) startHTTP(ctx context.Context) {
+// startLAN binds the phone companion HTTP server when Device view is enabled.
+// Safe to call when already running. Serve runs in the background.
+func (a *App) startLAN(parent context.Context) {
+	a.httpMu.Lock()
+	if a.httpServer != nil {
+		a.httpMu.Unlock()
+		return
+	}
+	if parent == nil || parent.Err() != nil {
+		a.httpMu.Unlock()
+		a.setHTTPListen(false, "LAN dashboard is not listening")
+		return
+	}
+
 	web, err := fs.Sub(a.assets, "ui/dist")
 	if err != nil {
+		a.httpMu.Unlock()
 		log.Printf("LAN assets: %v", err)
 		a.setHTTPListen(false, "LAN dashboard assets missing")
 		return
@@ -31,13 +45,82 @@ func (a *App) startHTTP(ctx context.Context) {
 	addr := fmt.Sprintf("%s:%d", bindHost, a.httpPort)
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
+		a.httpMu.Unlock()
 		msg := "LAN dashboard port " + fmt.Sprintf("%d", a.httpPort) + " busy"
 		log.Printf("LAN dashboard bind failed: %v", err)
 		a.setHTTPListen(false, msg)
 		return
 	}
-	a.setHTTPListen(true, "")
+	if tcp, ok := listener.Addr().(*net.TCPAddr); ok && a.httpPort == 0 {
+		a.httpPort = tcp.Port
+		addr = fmt.Sprintf("%s:%d", bindHost, a.httpPort)
+	}
 
+	ctx, cancel := context.WithCancel(parent)
+	mux := a.lanMux(ctx, web)
+	server := &http.Server{Addr: addr, Handler: mux}
+	a.httpServer = server
+	a.httpCancel = cancel
+	a.httpMu.Unlock()
+
+	a.setHTTPListen(true, "")
+	log.Printf("LAN dashboard on %s (interactive)", addr)
+
+	a.wg.Add(2)
+	go func() {
+		defer a.wg.Done()
+		<-ctx.Done()
+		shutdownCtx, shutCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer shutCancel()
+		_ = server.Shutdown(shutdownCtx)
+	}()
+	go func() {
+		defer a.wg.Done()
+		err := server.Serve(listener)
+		a.httpMu.Lock()
+		if a.httpServer == server {
+			a.httpServer = nil
+			a.httpCancel = nil
+		}
+		a.httpMu.Unlock()
+		if err != nil && err != http.ErrServerClosed {
+			log.Printf("LAN dashboard stopped: %v", err)
+		}
+		if a.lan {
+			a.setHTTPListen(false, "LAN dashboard stopped")
+		} else {
+			a.setHTTPListen(false, "")
+		}
+	}()
+}
+
+// stopLAN shuts down the phone companion server (Disable Device view).
+func (a *App) stopLAN() {
+	a.httpMu.Lock()
+	cancel := a.httpCancel
+	server := a.httpServer
+	a.httpMu.Unlock()
+	if cancel != nil {
+		cancel()
+	} else if server != nil {
+		shutdownCtx, shutCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = server.Shutdown(shutdownCtx)
+		shutCancel()
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		a.httpMu.Lock()
+		running := a.httpServer != nil
+		a.httpMu.Unlock()
+		if !running {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	a.setHTTPListen(false, "")
+}
+
+func (a *App) lanMux(ctx context.Context, web fs.FS) *http.ServeMux {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/api/stream", func(w http.ResponseWriter, r *http.Request) {
@@ -240,22 +323,7 @@ func (a *App) startHTTP(ctx context.Context) {
 		fileServer.ServeHTTP(w, r)
 	})
 
-	server := &http.Server{Addr: addr, Handler: mux}
-	a.httpServer = server
-	log.Printf("LAN dashboard on %s (interactive)", addr)
-
-	a.wg.Add(1)
-	go func() {
-		defer a.wg.Done()
-		<-ctx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_ = server.Shutdown(shutdownCtx)
-	}()
-
-	if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
-		log.Printf("LAN dashboard stopped: %v", err)
-	}
+	return mux
 }
 
 func (a *App) peerAllowed(r *http.Request) bool {

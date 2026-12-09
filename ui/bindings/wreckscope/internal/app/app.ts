@@ -83,6 +83,7 @@ export function LastUpdateStatus(): $CancellablePromise<update$0.Status> {
 
 /**
  * PhoneAccess: LAN phone URLs for the Device view QR. Full app, not view-only.
+ * Multiple phones may share the same URL/QR.
  */
 export function PhoneAccess(): $CancellablePromise<{ [_ in string]?: any } | null> {
     return $Call.ByID(3507846120);
@@ -129,10 +130,17 @@ export function SaveAppearance(theme: string, mode: string): $CancellablePromise
 
 /**
  * SaveSettings persists shared settings. Empty telemetryConfigPath / setupCompleted
- * keep current values (UI forms omit them).
+ * keep current values (UI forms omit them). LanEnabled is owned by SetLanEnabled.
  */
 export function SaveSettings(prefs: settings$0.Settings): $CancellablePromise<settings$0.Settings> {
     return $Call.ByID(849551334, prefs);
+}
+
+/**
+ * SetLanEnabled opts Device/phone companion HTTP on or off and persists the flag.
+ */
+export function SetLanEnabled(enabled: boolean): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(3479822386, enabled);
 }
 
 /**

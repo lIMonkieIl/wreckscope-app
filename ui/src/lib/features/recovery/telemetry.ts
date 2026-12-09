@@ -17,6 +17,8 @@ export interface DetectionSettings {
 	view: DashboardView;
 	setupCompleted?: boolean;
 	telemetryConfigPath?: string;
+	/** Device/phone companion HTTP (opt-in). */
+	lanEnabled?: boolean;
 }
 
 /** Packet nests (layout.json / Wreckfest2Structs); flat fields kept for UI. */
