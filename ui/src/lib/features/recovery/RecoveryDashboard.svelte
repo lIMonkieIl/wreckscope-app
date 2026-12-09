@@ -34,27 +34,23 @@
 	import WhatsNewSheet from './WhatsNewSheet.svelte';
 	import { dismissUpdateVersion, dismissedUpdateVersion } from './updateBannerDismiss.ts';
 	import { markWhatsNewSeen, seenWhatsNewVersion } from './whatsNewDismiss.ts';
-	import { Dialog, Popover, Portal, QrCode } from '@skeletonlabs/skeleton-svelte';
-	import ThemePicker from '#lib/features/appearance/ThemePicker.svelte';
+	import { Dialog, QrCode } from '@skeletonlabs/skeleton-svelte';
 	import { setCommittedDocumentTheme } from '#lib/features/appearance/themeHover.ts';
-	import Incident from './Incident.svelte';
 	import carPreviewIDs from './carPreviewIDs.json';
 	import trackPreviews from './trackPreviewManifest.json';
-	import { displaySpeed } from './speed';
 	import DashSmoke from '#lib/components/DashSmoke.svelte';
 	import BrandMark from '#lib/components/BrandMark.svelte';
 	import BrandWordmark from '#lib/components/BrandWordmark.svelte';
 	import TitleBar from '#lib/components/TitleBar.svelte';
 	import ResponsiveDialogContent from '#lib/components/ResponsiveDialogContent.svelte';
-	import NumberSetting from '#lib/features/settings/NumberSetting.svelte';
-	import ResponsivePicker from '#lib/components/ResponsivePicker.svelte';
-	import SettingSwitch from '#lib/features/settings/SettingSwitch.svelte';
-	import SettingMaturityBadge from '#lib/components/SettingMaturityBadge.svelte';
 	import ControlIcon from '#lib/components/ControlIcon.svelte';
 	import { mountRescueMap } from './rescue-map';
-	import UpdateHeaderControls, {
-		type UpdateHeaderPhase,
-	} from './UpdateHeaderControls.svelte';
+	import type { UpdateHeaderPhase } from './UpdateHeaderControls.svelte';
+	import SettingsDialog from './SettingsDialog.svelte';
+	import TrackMapPanel from './TrackMapPanel.svelte';
+	import DashboardAside from './DashboardAside.svelte';
+	import RaceViewPanels from './RaceViewPanels.svelte';
+	import { clock } from './timingDisplay';
 	import type {
 		DashboardView,
 		DetectionSettings,
@@ -200,7 +196,7 @@
 	let configShowConfigure = $derived(configValid && !configLooksReady);
 	let configPathSelected = $derived(configPath.trim() !== '');
 	let configPathTone = $derived(
-		!configPathSelected ? 'none' : configValid ? 'ok' : 'bad',
+		(!configPathSelected ? 'none' : configValid ? 'ok' : 'bad') as 'none' | 'ok' | 'bad',
 	);
 	/** Show Find when empty or the pick failed validation. */
 	let configShowFind = $derived(!configPathSelected || !configValid);
@@ -390,16 +386,6 @@
 									? 'Lobby'
 									: 'Race clock stopped',
 	);
-	function clock(ms?: number | null) {
-		if (ms == null || ms < 0) return '—';
-		const minutes = Math.floor(ms / 60000);
-		return (
-			String(minutes).padStart(2, '0') + ':' + ((ms % 60000) / 1000).toFixed(3).padStart(6, '0')
-		);
-	}
-	function gap(ms?: number) {
-		return ms == null ? '—' : '+' + (ms / 1000).toFixed(3) + 's';
-	}
 	let raceRows = $derived([
 		['Track name', race?.track || '—'],
 		['Track ID', race?.trackId || '—'],
@@ -1173,324 +1159,49 @@
 				</ResponsiveDialogContent>
 			</Dialog>
 		{/if}
-		<Dialog
-			preventScroll
-			closeOnInteractOutside
+		<SettingsDialog
 			open={settingsOpen}
-			onOpenChange={({ open }) => editSettings(open)}
-		>
-			<Dialog.Trigger class="btn-icon preset-ghost" aria-label="Settings" title="Settings"
-				><ControlIcon name="settings" /></Dialog.Trigger
-			>
-			<ResponsiveDialogContent
-				title={settingsDialogTitle}
-				width="sm:max-w-3xl lg:max-w-5xl xl:max-w-6xl"
-			>
-				{#snippet headerEnd()}
-					{#if desktopBridge}
-						<UpdateHeaderControls
-							phase={settingsUpdatePhase}
-							versionLabel={settingsVersionLabel}
-							latest={updateStatus?.latest || ''}
-							errorTitle={updateApplyError}
-							onCheck={() => void runUpdateCheck()}
-							onDownload={() => void openDownloadSheet()}
-						/>
-					{:else}
-						<p class="truncate text-xs text-surface-700-300" title={settingsVersionLabel}>
-							{settingsVersionLabel}
-						</p>
-					{/if}
-				{/snippet}
-				<div class="@container min-w-0 w-full">
-				{#if firstRunSetup}
-					<p class="mb-5 text-sm text-surface-700-300">
-						Connect Wreckfest 2 telemetry so the live feed can start. Find or choose the game’s
-						<code class="font-mono text-xs">config.json</code>, then Configure if needed.
-					</p>
-				{/if}
-				<div class="grid min-w-0 gap-6 @[48rem]:grid-cols-2 @[48rem]:gap-8">
-					<div class="min-w-0 space-y-6">
-						{#if desktopBridge}
-							<section
-								bind:this={configSectionEl}
-								class="config-section min-w-0 space-y-3"
-								class:opacity-60={configBusy}
-								class:needs-attention={configHighlighted}
-							>
-								<header
-									class="flex items-center gap-2 border-b border-surface-300-700/60 pb-1.5 text-sm font-semibold"
-								>
-									{firstRunSetup ? 'Connect telemetry' : 'Config'}
-								</header>
-									<div class="min-w-0" inert={configBusy || undefined}>
-										<span class="mb-1 flex items-center gap-1.5 text-sm font-semibold">
-											{firstRunSetup
-												? 'Wreckfest 2 telemetry config.json'
-												: 'Telemetry config file'}
-											{#if !firstRunSetup}
-												<SettingMaturityBadge maturity="new" />
-											{/if}
-											{#if configPathSelected}
-												<span
-													class="inline-flex size-5 items-center justify-center {configLooksReady
-														? 'text-success-700-300'
-														: 'text-error-700-300'}"
-													title={configLooksReady
-														? 'Configured correctly'
-														: 'Not configured correctly'}
-													aria-label={configLooksReady
-														? 'Configured correctly'
-														: 'Not configured correctly'}
-												>
-													<ControlIcon name={configLooksReady ? 'check' : 'close'} />
-												</span>
-											{/if}
-										</span>
-										<div class="flex min-w-0 flex-wrap items-center gap-2">
-											<input
-												class="input config-path-input min-h-10 min-w-0 flex-1 cursor-pointer font-mono text-xs"
-												class:is-ok={configPathTone === 'ok'}
-												class:is-bad={configPathTone === 'bad' ||
-													(configNeedsAttention && !configPathSelected)}
-												type="text"
-												readonly
-												spellcheck="false"
-												value={configPath}
-												placeholder="Path to game config.json"
-												disabled={configBusy}
-												aria-invalid={configPathTone === 'bad' ||
-												(configNeedsAttention && !configPathSelected)
-													? 'true'
-													: undefined}
-												aria-label="Telemetry config file, click to choose"
-												title="Click to choose config file"
-												onclick={() => void browseConfigFile()}
-												onkeydown={(event) => {
-													if (event.key === 'Enter' || event.key === ' ') {
-														event.preventDefault();
-														void browseConfigFile();
-													}
-												}}
-											/>
-											{#if configShowConfigure}
-												<button
-													type="button"
-													class="btn preset-filled-primary-500 config-action-attention min-h-10 shrink-0"
-													disabled={configBusy}
-													onclick={configureTelemetryFile}
-													>{configBusy ? 'Working…' : 'Configure'}</button
-												>
-											{/if}
-											{#if configShowFind}
-												<button
-													type="button"
-													class="btn-icon preset-filled-primary-500 config-action-attention shrink-0"
-													disabled={configBusy}
-													aria-label="Find Wreckfest 2 telemetry config"
-													title="Find Wreckfest 2 telemetry config"
-													onclick={() => void findConfigFile()}
-												>
-													<ControlIcon name="find" />
-												</button>
-											{/if}
-											{#if configHasBackup}
-												<button
-													type="button"
-													class="btn-icon preset-tonal-error shrink-0"
-													disabled={configBusy}
-													aria-label="Restore config_backup.wreckscope.json"
-													title="Restore config_backup.wreckscope.json"
-													onclick={restoreTelemetryFromBackup}
-												>
-													<ControlIcon name="reset" />
-												</button>
-											{/if}
-										</div>
-									</div>
-									{#if configNotice}
-										<p role="status" class="text-sm text-surface-700-300">{configNotice}</p>
-									{/if}
-								</section>
-							{/if}
-
-							<section
-								class="min-w-0 space-y-3"
-								class:settings-secondary={settingsSecondary}
-							>
-								<header
-									class="flex items-center gap-2 border-b border-surface-300-700/60 pb-1.5 text-sm font-semibold"
-								>
-									Appearance
-									{#if appearanceChanged}
-										<button
-											type="button"
-											class="btn-icon preset-ghost size-7"
-											aria-label="Restore default appearance"
-											title="Restore defaults"
-											onclick={resetAppearanceSettings}
-										>
-											<ControlIcon name="reset" />
-										</button>
-									{/if}
-								</header>
-								<ThemePicker
-									theme={liveSettings.theme || defaults.theme}
-									mode={(liveSettings.mode || defaults.mode) as DisplayMode}
-									onTheme={(value) => patchSettings({ theme: value })}
-									onMode={(value) => patchSettings({ mode: value })}
-								/>
-							</section>
-
-							<section
-								class="min-w-0 space-y-3"
-								class:settings-secondary={settingsSecondary}
-							>
-								<header
-									class="flex items-center gap-2 border-b border-surface-300-700/60 pb-1.5 text-sm font-semibold"
-								>
-									Dashboard
-									{#if dashboardChanged}
-										<button
-											type="button"
-											class="btn-icon preset-ghost size-7"
-											aria-label="Restore default dashboard settings"
-											title="Restore defaults"
-											onclick={resetDashboardSettings}
-										>
-											<ControlIcon name="reset" />
-										</button>
-									{/if}
-								</header>
-								<div class="grid gap-3 sm:grid-cols-2">
-									<ResponsivePicker
-										label="View"
-										bind:value={
-											() => normalizeView(liveSettings.view),
-											(v: DashboardView) => patchSettings({ view: v })
-										}
-										options={[
-											{ value: 'race', label: 'Race view' },
-											{ value: 'recovery', label: 'Recovery control' },
-										]}
-									/>
-									<ResponsivePicker
-										label="Display speed in"
-										bind:value={
-											() => liveSettings.speedUnit,
-											(v: DetectionSettings['speedUnit']) => patchSettings({ speedUnit: v })
-										}
-										options={[
-											{ value: 'km/h', label: 'Kilometres per hour', shortLabel: 'km/h' },
-											{ value: 'mph', label: 'Miles per hour', shortLabel: 'mph' },
-										]}
-									/>
-								</div>
-								<div class="space-y-1">
-									<SettingSwitch
-										label="Draw track outline"
-										maturity="testing"
-										description="Learned track outline on the map."
-										checked={!!liveSettings.drawTrackOutline}
-										onChange={(v) => patchSettings({ drawTrackOutline: v })}
-									/>
-									{#if import.meta.env.DEV}
-										<SettingSwitch
-											label="Demo mode"
-											maturity="dev"
-											description="Simulated cars. Live feed pauses while demo is on."
-											checked={snapshot.mode === 'demo'}
-											onChange={toggleDemo}
-											disabled={demoPending}
-										/>
-									{/if}
-								</div>
-							</section>
-						</div>
-
-						<div class="min-w-0 space-y-6">
-							<section
-								class="@container min-w-0 space-y-3"
-								class:settings-secondary={settingsSecondary}
-							>
-								<header
-									class="flex items-center gap-2 border-b border-surface-300-700/60 pb-1.5 text-sm font-semibold"
-								>
-									Alerts &amp; detection
-									{#if detectionChanged}
-										<button
-											type="button"
-											class="btn-icon preset-ghost size-7"
-											aria-label="Restore default detection settings"
-											title="Restore defaults"
-											onclick={resetDetectionSettings}
-										>
-											<ControlIcon name="reset" />
-										</button>
-									{/if}
-								</header>
-								<div class="grid grid-cols-1 gap-3 @[36rem]:grid-cols-3">
-									<NumberSetting
-										label="Caution after"
-										unit="sec"
-										min={0.5}
-										max={60}
-										bind:value={
-											() => liveSettings.cautionSeconds,
-											(v: number) => patchSettings({ cautionSeconds: v })
-										}
-										help="Seconds before a possible stuck caution."
-									/>
-									<NumberSetting
-										label="Recovery alert after"
-										unit="sec"
-										min={(liveSettings.cautionSeconds ?? 0.5) + 0.5}
-										max={180}
-										bind:value={
-											() => liveSettings.alertSeconds,
-											(v: number) => patchSettings({ alertSeconds: v })
-										}
-										invalid={liveSettings.alertSeconds < liveSettings.cautionSeconds + 0.5}
-										help="At least 0.5s above caution."
-									/>
-									<NumberSetting
-										label="Slow below"
-										unit="km/h"
-										min={0.5}
-										max={20}
-										bind:value={
-											() => liveSettings.speedThreshold,
-											(v: number) => patchSettings({ speedThreshold: v })
-										}
-										help="Below this counts as slow/stopped."
-									/>
-								</div>
-								{#if liveSettings.alertSeconds < liveSettings.cautionSeconds + 0.5}
-									<p role="alert" class="text-xs text-error-700-300">
-										Recovery delay must be at least 0.5s above caution.
-									</p>
-								{/if}
-								<div class="space-y-1">
-									<SettingSwitch
-										label="Mute alert sound"
-										description="Mute on every connected dashboard."
-										checked={!!liveSettings.muteAlertSound}
-										onChange={(v) => patchSettings({ muteAlertSound: v })}
-									/>
-									<SettingSwitch
-										label="Hide AI drivers"
-										description="Hide bots from map, standings, and alerts."
-										checked={!!liveSettings.hideBots}
-										onChange={(v) => patchSettings({ hideBots: v })}
-									/>
-								</div>
-							</section>
-						</div>
-					</div>
-					</div>
-					{#if notice}<p role="alert" class="mt-4 text-sm text-error-700-300">{notice}</p>{/if}
-				</ResponsiveDialogContent>
-			</Dialog>
+			onOpenChange={(open) => void editSettings(open)}
+			title={settingsDialogTitle}
+			{desktopBridge}
+			{firstRunSetup}
+			{settingsSecondary}
+			{configHighlighted}
+			{configBusy}
+			{configPath}
+			{configPathTone}
+			{configPathSelected}
+			{configLooksReady}
+			{configShowConfigure}
+			{configShowFind}
+			{configHasBackup}
+			{configNotice}
+			{configNeedsAttention}
+			{liveSettings}
+			{defaults}
+			snapshotMode={snapshot.mode}
+			{demoPending}
+			{appearanceChanged}
+			{dashboardChanged}
+			{detectionChanged}
+			{notice}
+			{settingsUpdatePhase}
+			{settingsVersionLabel}
+			updateLatest={updateStatus?.latest || ''}
+			updateErrorTitle={updateApplyError}
+			onCheckUpdates={() => void runUpdateCheck()}
+			onDownloadUpdate={() => void openDownloadSheet()}
+			onBrowseConfig={() => void browseConfigFile()}
+			onFindConfig={() => void findConfigFile()}
+			onConfigureTelemetry={() => void configureTelemetryFile()}
+			onRestoreBackup={() => void restoreTelemetryFromBackup()}
+			onPatchSettings={patchSettings}
+			onResetAppearance={resetAppearanceSettings}
+			onResetDashboard={resetDashboardSettings}
+			onResetDetection={resetDetectionSettings}
+			onToggleDemo={(enabled) => void toggleDemo(enabled)}
+			bind:configSectionEl
+		/>
 	{/snippet}
 	{#if desktopBridge}
 		<TitleBar
@@ -1532,459 +1243,67 @@
 		{#if notice && !settingsOpen}<p role="alert">{notice}</p>{/if}
 
 		<div class="race-grid">
-			<section class="race-panel card track-panel">
-				<div class="race-panel-heading">
-					<div><h2 class="panel-title">Track map</h2></div>
-					<div class="map-buttons flex items-center gap-2">
-						<button
-							id="mapFull"
-							type="button"
-							class="btn-icon preset-tonal-surface"
-							aria-label="Fullscreen"
-							title="Fullscreen"><ControlIcon name="expand" /></button
-						>
-					</div>
-				</div>
-				<div
-					id="mapSurface"
-					class="map-surface"
-					style:--portrait-dock={portraitDock + '%'}
-					style:--landscape-dock={landscapeDock + '%'}
-				>
-					<div class="fullscreen-toolbar">
-						<button
-							id="undoUnrecoverable"
-							class="btn preset-tonal-surface"
-							type="button"
-							hidden={dismissed.size === 0}
-							onclick={undo}>Undo dismissal</button
-						>
-						<div class="fullscreen-zoom" role="group" aria-label="Map controls">
-							<button
-								type="button"
-								class="btn preset-tonal-surface"
-								aria-pressed={driverUpMap}
-								title="Switch map orientation"
-								onclick={() => {
-									driverUpMap = !driverUpMap;
-									map?.setDriverUp(driverUpMap);
-								}}>{driverUpMap ? 'Driver up' : 'North up'}</button
-							>
-							<button
-								type="button"
-								class="btn preset-tonal-surface"
-								aria-pressed={elevatedMap}
-								aria-label="3D elevation view"
-								title="Toggle elevation view"
-								onclick={() => {
-									elevatedMap = !elevatedMap;
-									map?.setElevated(elevatedMap);
-								}}>{elevatedMap ? '3D' : '2D'}</button
-							>
-							<button
-								id="zoomOut"
-								class="btn-icon preset-tonal-surface"
-								type="button"
-								aria-label="Zoom out"
-								title="Zoom out"><ControlIcon name="minus" /></button
-							>
-							<button
-								id="zoomFit"
-								class="btn-icon preset-tonal-surface"
-								type="button"
-								aria-label="Fit track"
-								title="Fit track"><ControlIcon name="fit" /></button
-							>
-							<button
-								id="zoomIn"
-								class="btn-icon preset-tonal-surface"
-								type="button"
-								aria-label="Zoom in"
-								title="Zoom in"><ControlIcon name="plus" /></button
-							>
-						</div>
-						<button
-							id="mapTrueFullscreen"
-							class="btn preset-tonal-surface"
-							type="button"
-							aria-pressed="false">True fullscreen</button
-						>
-						<button
-							id="mapExit"
-							class="btn-icon preset-tonal-surface"
-							type="button"
-							aria-label="Exit fullscreen"
-							title="Exit fullscreen"><ControlIcon name="close" /></button
-						>
-					</div>
-					<svg id="map" viewBox="0 0 900 560" role="img" aria-label="Live vehicle map"
-						><defs
-							><pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"
-								><path d="M32 0H0V32" fill="none" stroke="#151d1e" stroke-width=".5" /></pattern
-							></defs
-						><rect width="100%" height="100%" fill="url(#grid)" /><g id="pathLayer"></g><g
-							id="trackFeatureLayer"
-						></g><g id="carLayer"></g></svg
-					>
-					{#if !raceView}
-						<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (A movable ARIA window splitter must be focusable.) -->
-						<div
-							class="dock-resizer"
-							role="separator"
-							tabindex="0"
-							aria-label="Resize recovery alerts"
-							title="Drag to resize recovery alerts"
-							aria-controls="fullscreenAlerts"
-							aria-orientation={landscape ? 'vertical' : 'horizontal'}
-							aria-valuemin="18"
-							aria-valuemax="55"
-							aria-valuenow={dockSize}
-							aria-valuetext={dockSize + '% alert space'}
-							onpointerdown={startDockDrag}
-							onpointermove={dragDock}
-							onlostpointercapture={() => (dockDrag = null)}
-							onkeydown={resizeDockWithKey}
-						>
-							<span aria-hidden="true"></span>
-						</div>
-						<aside
-							id="fullscreenAlerts"
-							class="recovery-toasts"
-							aria-label="Active recovery alerts"
-						>
-							{#each incidents as car (car.incidentId || car.slot)}
-								<Incident
-									{car}
-									{speedUnit}
-									select={() => map?.focusIncident(car.slot)}
-									dismiss={() => dismiss(car.incidentId)}
-								/>
-							{/each}
-						</aside>
-					{/if}
-					{#if !visibleCars.length}<div class="empty" role="status">
-							<h3>{mapStatus[0]}</h3>
-							<p>{mapStatus[1]}</p>
-						</div>{/if}
-				</div>
-			</section>
-
-			<aside class="race-panel card p-4">
-				{#if !raceView}<h2 class="panel-title">
-						Recovery queue
-						<span class="flex flex-wrap gap-1">
-							{#if alerts}<span class="badge preset-tonal-error" title="Need recovery"
-									>{alerts} urgent</span
-								>{/if}
-							{#if incidents.length > alerts}<span
-									class="badge preset-tonal-warning"
-									title="Possible issues">{incidents.length - alerts} to check</span
-								>{/if}
-						</span>
-					</h2>
-					<div class="queue rounded-container bg-surface-100-900 p-2">
-						{#each incidents as car (car.incidentId || car.slot)}
-							<Incident
-								{car}
-								{speedUnit}
-								select={() => map?.focusIncident(car.slot)}
-								dismiss={() => dismiss(car.incidentId)}
-							/>
-						{:else}<p class="text-sm">All clear</p>{/each}
-					</div>
-				{/if}
-				{#if !raceView}
-					<details class="my-3 rounded-container border border-surface-300-700 p-2">
-						<summary class="cursor-pointer text-sm font-semibold"
-							>Incident history ({incidentHistory.length})</summary
-						>
-						<div class="mt-2 max-h-72 space-y-2 overflow-auto">
-							{#each incidentHistory as entry (entry.id)}
-								<article class="rounded-base bg-surface-100-900 p-2 text-sm">
-									<strong>{entry.driver}</strong> · {entry.state === 'alert'
-										? 'Needs help'
-										: 'Check car'} · {entry.outcome}
-									<p>{new Date(entry.started).toLocaleTimeString()} · {entry.score ?? '—'} / 100</p>
-									{#if entry.factors?.length}
-										<ul class="my-1 space-y-0.5">
-											{#each entry.factors as factor (factor.label)}
-												<li>+{factor.points} · {factor.label}</li>
-											{/each}
-										</ul>
-									{:else}<p>{entry.reason || 'Score breakdown unavailable'}</p>{/if}
-									{#if entry.outcome !== 'False alarm'}
-										<button
-											type="button"
-											class="btn preset-tonal-surface mt-1"
-											onclick={() => markFalseAlarm(entry)}>False alarm</button
-										>
-									{/if}
-								</article>
-							{:else}<p class="text-sm">No incidents recorded.</p>{/each}
-						</div>
-					</details>
-				{/if}
-				<h2 class="panel-title">Mini-leaderboard</h2>
-				<p class="lap-summary">
-					Current lap: <span
-						><strong>{currentLap}{race?.laps ? ' / ' + race.laps : ''}</strong>{#if race?.track}<b
-								>{race.track}</b
-							>{/if}</span
-					>
-				</p>
-				<div class="table-wrap mini-standings">
-					<table class="table">
-						<thead><tr><th>Pos</th><th>Driver</th><th>HP</th><th>Time</th><th>Gap</th></tr></thead>
-						<tbody>
-							{#each standings as car (car.slot)}
-								<tr
-									class="mini-driver-row"
-									class:following-driver={followedSlot === car.slot}
-									class:medic-driver={medicSlots.has(car.slot)}
-								>
-									<td>{car.place || '—'}</td>
-									<td
-										><Popover positioning={{ placement: 'bottom-start' }}>
-											<Popover.Trigger
-												class="mini-driver-action"
-												aria-label={'Actions for ' + (car.name || 'Car ' + (car.slot + 1))}
-											>
-												<strong>{car.name || 'Car ' + (car.slot + 1)}</strong
-												>{#if medicSlots.has(car.slot)}
-													<small class="stat-medic">Medic</small>{/if}
-												{#if followedSlot === car.slot}
-													<small class="stat-good">Following</small>{/if}
-											</Popover.Trigger>
-											<Portal>
-												<Popover.Positioner class="z-40">
-													<Popover.Content
-														class="card grid border border-surface-300-700 bg-surface-50-950 p-1 shadow-xl"
-													>
-														<Popover.Title class="sr-only">Driver actions</Popover.Title>
-														<Popover.Context>
-															{#snippet children(menu)}
-																<button
-																	type="button"
-																	class="btn justify-start"
-																	disabled={followedSlot !== car.slot && !carsBySlot.has(car.slot)}
-																	onclick={() => {
-																		toggleFollow(car.slot);
-																		menu().setOpen(false);
-																	}}>{followedSlot === car.slot ? 'Unfollow' : 'Follow'}</button
-																>
-																<button
-																	type="button"
-																	class="btn justify-start"
-																	onclick={() => {
-																		void markMedic(car.slot);
-																		menu().setOpen(false);
-																	}}
-																	>{medicSlots.has(car.slot)
-																		? 'Unmark as medic'
-																		: 'Mark as medic'}</button
-																>
-															{/snippet}
-														</Popover.Context>
-													</Popover.Content>
-												</Popover.Positioner>
-											</Portal>
-										</Popover>{#if car.status === 3}
-											<span class="stat-finished" title="Finished">(F)</span>
-										{:else if car.status >= 4}
-											<span class="stat-danger" title={driverStatuses[car.status]}
-												>{({ 5: '(DSQ)', 6: '(DNF r)', 8: '(DNF w)' } as Record<number, string>)[
-													car.status
-												] ?? '(DNF)'}</span
-											>
-										{/if}</td
-									>
-									<td
-										><span
-											class:stat-good={car.health >= 70}
-											class:stat-low={car.health >= 30 && car.health < 70}
-											class:stat-danger={car.health < 30}>{car.health}%</span
-										></td
-									>
-									<td
-										>{clock(
-											car.status === 3 ? (car.best ?? car.last ?? car.current) : car.current,
-										)}</td
-									>
-									<td
-										>{#if car.place === 1}<strong class="stat-good">Lead</strong>{:else}{gap(
-												car.gap,
-											)}{/if}</td
-									>
-								</tr>
-							{:else}<tr><td colspan="5">Waiting for standings</td></tr>{/each}
-						</tbody>
-					</table>
-				</div>
-			</aside>
-			<section class="race-panel card p-4 leaderboard-panel">
-				<h2 class="panel-title">
-					{#if compactLayout}
-						<button
-							type="button"
-							class="panel-toggle"
-							aria-expanded={leaderboardOpen}
-							aria-controls="raceLeaderboard"
-							onclick={() => (leaderboardOpen = !leaderboardOpen)}
-						>
-							<span>Ext. leaderboard</span><span class="badge preset-tonal-surface"
-								>{standings.length} drivers</span
-							><span aria-hidden="true">{leaderboardOpen ? '▴' : '▾'}</span>
-						</button>
-					{:else}
-						Ext. leaderboard <span class="badge preset-tonal-surface"
-							>{standings.length} drivers</span
-						>
-					{/if}
-				</h2>
-				<div id="raceLeaderboard" class="table-wrap" hidden={compactLayout && !leaderboardOpen}>
-					<table class="table extended-standings">
-						<thead
-							><tr
-								><th>Pos</th><th>Player</th><th>Car</th><th>Status</th><th>Track status</th><th
-									>Lap</th
-								><th>Progress</th><th>HP</th><th>Frags / wrecks</th><th>Gap</th><th>Last lap</th><th
-									>Best lap</th
-								><th>Best sectors 1/2/3</th><th>Speed</th></tr
-							></thead
-						>
-						<tbody>
-							{#each standings as car (car.slot)}
-								{@const live = carsBySlot.get(car.slot)}
-								<tr>
-									<td>{car.place ? 'P' + car.place : '—'}</td>
-									<td
-										><strong>{car.name || 'Car ' + (car.slot + 1)}</strong><small
-											class="driver-slot">Slot: {car.slot}</small
-										></td
-									>
-									<td
-										><span class="flex items-center gap-2"
-											>{#if carPreview(car.carId)}<img
-													src={carPreview(car.carId)}
-													class="h-8 w-14 shrink-0 object-contain"
-													alt=""
-													loading="lazy"
-												/>{/if}{car.carName || car.carId || '—'}</span
-										></td
-									>
-									<td
-										><span
-											class="timing-badge"
-											class:stat-good={car.status === 2}
-											class:stat-finished={car.status === 3}
-											class:stat-danger={car.status >= 4}
-											>{#if car.status >= 4 && car.status !== 5}DNF<br />({car.status === 7
-													? 'Timeout'
-													: driverStatuses[car.status]}){:else}{driverStatuses[car.status] ??
-													'—'}{/if}</span
-										></td
-									>
-									<td
-										>{car.trackStatus == null
-											? '—'
-											: (trackStatuses[car.trackStatus] ?? 'Unknown')}</td
-									>
-									<td
-										><strong>{car.lap}</strong>{#if race?.laps}
-											<span class="timing-muted">/ {race.laps}</span>{/if}</td
-									>
-									<td
-										>{#if car.progress != null}<span class="timing-progress"
-												><progress
-													class="lap-progress"
-													max="1"
-													value={car.progress}
-													aria-label="Lap progress"
-												></progress><strong>{Math.round(car.progress * 100)}%</strong></span
-											>{:else}—{/if}</td
-									>
-									<td
-										><span
-											class="health-badge"
-											class:stat-good={car.health >= 70}
-											class:stat-low={car.health >= 30 && car.health < 70}
-											class:stat-danger={car.health < 30}>{car.health}%</span
-										></td
-									>
-									<td
-										>{#if car.frags != null && car.wrecks != null}<strong
-												class="stat-good sector-time">F: {car.frags}</strong
-											><strong class="stat-danger sector-time">W: {car.wrecks}</strong
-											>{:else}—{/if}</td
-									>
-									<td
-										>{#if car.place === 1}<strong class="stat-good">Leader</strong>{:else}{gap(
-												car.gap,
-											)}{/if}</td
-									>
-									<td>{clock(car.last)}</td>
-									<td
-										><strong
-											class="best-time"
-											class:fastest-time={car.best != null && car.best === fastestDriver?.best}
-											>{clock(car.best)}</strong
-										></td
-									>
-									<td
-										>{#if car.bestSectors}{#each car.bestSectors as sector, index (index)}<span
-													class="sector-time"
-													><span class="timing-muted">S{index + 1}:</span> {clock(sector)}</span
-												>{/each}{:else}—{/if}</td
-									>
-									<td
-										>{#if live}<strong>{displaySpeed(live.speed, speedUnit)}</strong>
-											<small class="timing-muted">{speedUnit}</small>{:else}—{/if}</td
-									>
-								</tr>
-							{:else}<tr><td colspan="14">No participants yet</td></tr>{/each}
-						</tbody>
-					</table>
-				</div>
-			</section>
-			<aside class="race-panel card p-4 session-panel">
-				<h2 class="panel-title">
-					{#if compactLayout}
-						<button
-							type="button"
-							class="panel-toggle"
-							aria-expanded={raceDetailsOpen}
-							aria-controls="raceDetails"
-							onclick={() => (raceDetailsOpen = !raceDetailsOpen)}
-						>
-							<span>Race details</span><span class="badge preset-tonal-surface">{raceState}</span
-							><span aria-hidden="true">{raceDetailsOpen ? '▴' : '▾'}</span>
-						</button>
-					{:else}
-						Race details
-					{/if}
-				</h2>
-				<div id="raceDetails" hidden={compactLayout && !raceDetailsOpen}>
-					{#if trackImage}<img
-							src={trackImage}
-							alt={race?.track || 'Track preview'}
-							class="mt-3 max-h-40 w-full rounded-container object-contain"
-							loading="lazy"
-						/>{#if snapshot.mode === 'demo'}<p class="mt-1 text-xs">
-								Example track preview · map uses simulated positions
-							</p>{/if}{/if}
-					<dl class="session-rows">
-						{#each raceRows as [label, value]}<dt>{label}</dt>
-							<dd
-								class:stat-good={label === 'Race status' && value === 'Racing'}
-								class:race-status-value={label === 'Race status' && value !== 'Racing'}
-								class:timing-muted={label === 'Track ID'}
-								class:track-name-value={label === 'Track name'}
-							>
-								{value}
-							</dd>{/each}
-					</dl>
-				</div>
-			</aside>
+			<TrackMapPanel
+				{raceView}
+				{portraitDock}
+				{landscapeDock}
+				{landscape}
+				{dockSize}
+				bind:driverUpMap
+				bind:elevatedMap
+				dismissedCount={dismissed.size}
+				{incidents}
+				{speedUnit}
+				{mapStatus}
+				emptyCars={!visibleCars.length}
+				onUndo={undo}
+				onSetDriverUp={(value) => map?.setDriverUp(value)}
+				onSetElevated={(value) => map?.setElevated(value)}
+				onFocusIncident={(slot) => map?.focusIncident(slot)}
+				onDismiss={dismiss}
+				onDockPointerDown={startDockDrag}
+				onDockPointerMove={dragDock}
+				onDockLostCapture={() => (dockDrag = null)}
+				onDockKeyDown={resizeDockWithKey}
+			/>
+			<DashboardAside
+				{raceView}
+				{incidents}
+				{alerts}
+				{incidentHistory}
+				{speedUnit}
+				{currentLap}
+				raceLaps={race?.laps}
+				raceTrack={race?.track}
+				{standings}
+				{followedSlot}
+				{medicSlots}
+				{carsBySlot}
+				{driverStatuses}
+				onFocusIncident={(slot) => map?.focusIncident(slot)}
+				onDismiss={dismiss}
+				onMarkFalseAlarm={markFalseAlarm}
+				onToggleFollow={toggleFollow}
+				onMarkMedic={(slot) => void markMedic(slot)}
+			/>
+			<RaceViewPanels
+				{compactLayout}
+				bind:leaderboardOpen
+				bind:raceDetailsOpen
+				{standings}
+				{carsBySlot}
+				{driverStatuses}
+				{trackStatuses}
+				raceLaps={race?.laps}
+				fastestBest={fastestDriver?.best}
+				{speedUnit}
+				{trackImage}
+				raceTrack={race?.track}
+				demoMode={snapshot.mode === 'demo'}
+				{raceState}
+				{raceRows}
+				{carPreview}
+			/>
 		</div>
 	</main>
 </div>
@@ -2007,27 +1326,6 @@
 		filter: brightness(0.58) saturate(0.72);
 		pointer-events: none;
 		user-select: none;
-	}
-	/* Path input ok/bad borders (theme tokens). */
-	:global(input.config-path-input.is-ok) {
-		border-color: var(--color-success-500) !important;
-		box-shadow: 0 0 0 1px var(--color-success-500);
-	}
-	:global(input.config-path-input.is-bad) {
-		border-color: var(--color-error-500) !important;
-		box-shadow: 0 0 0 1px var(--color-error-500);
-	}
-	.config-section.needs-attention {
-		border-radius: var(--radius-container, 0.75rem);
-		box-shadow: 0 0 0 2px var(--color-error-500);
-		padding: 0.75rem;
-	}
-	:global(.config-action-attention) {
-		box-shadow: 0 0 0 2px var(--color-primary-500);
-	}
-	/* First-run: Config stays primary; other panels stay usable but quieter. */
-	.settings-secondary {
-		opacity: 0.55;
 	}
 	/* Phone/LAN header: same connectivity circle as TitleBar. */
 	.race-header .conn-dot {

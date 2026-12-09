@@ -6,9 +6,9 @@ Svelte 5 + Vite + Skeleton (`#lib` → `src/lib`).
 src/
   App.svelte / main.ts / app.css
   lib/
-    components/     # brand, dialogs, picker, field help, maturity
+    components/     # brand, TitleBar, dialogs, picker, field help, maturity
     features/
-      recovery/     # dashboard, map, telemetry client + setup
+      recovery/     # orchestrator + shells (settings/map/aside/race), map, client
       appearance/   # themes + ThemePicker
       settings/     # NumberSetting, SettingSwitch
 ```
