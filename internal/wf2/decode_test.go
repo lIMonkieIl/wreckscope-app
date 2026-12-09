@@ -2,10 +2,10 @@ package wf2
 
 import (
 	"encoding/binary"
-	"wreckscope/internal/racefeed"
 	"math"
 	"testing"
 	"time"
+	"wreckscope/internal/racefeed"
 )
 
 func putf(b []byte, o int, x float32) { binary.LittleEndian.PutUint32(b[o:], math.Float32bits(x)) }

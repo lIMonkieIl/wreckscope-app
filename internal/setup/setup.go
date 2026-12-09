@@ -1,3 +1,4 @@
+// Package setup finds and enables Wreckfest 2 telemetry config.json under My Games.
 package setup
 
 import (

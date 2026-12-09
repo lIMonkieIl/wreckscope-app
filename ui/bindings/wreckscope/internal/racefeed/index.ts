@@ -20,7 +20,6 @@ export type {
     ParticipantTimingSectors,
     PlayerTelemetry,
     RaceDetails,
-    Settings,
     Snapshot,
     Standing
 } from "./models.js";

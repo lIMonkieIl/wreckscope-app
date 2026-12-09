@@ -1,3 +1,4 @@
+// Package update downloads and applies GitHub releases for WreckScope.
 package update
 
 import (

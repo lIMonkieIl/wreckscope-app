@@ -15,6 +15,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as racefeed$0 from "../racefeed/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as settings$0 from "../settings/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as update$0 from "../update/models.js";
 
 /**
@@ -67,7 +70,7 @@ export function FindTelemetryConfig(): $CancellablePromise<{ [_ in string]?: any
     return $Call.ByID(2938223154);
 }
 
-export function GetSettings(): $CancellablePromise<racefeed$0.Settings> {
+export function GetSettings(): $CancellablePromise<settings$0.Settings> {
     return $Call.ByID(329210511);
 }
 
@@ -120,7 +123,7 @@ export function RestoreTelemetryBackup(path: string): $CancellablePromise<{ [_ i
     return $Call.ByID(1276661065, path);
 }
 
-export function SaveAppearance(theme: string, mode: string): $CancellablePromise<racefeed$0.Settings> {
+export function SaveAppearance(theme: string, mode: string): $CancellablePromise<settings$0.Settings> {
     return $Call.ByID(2589290681, theme, mode);
 }
 
@@ -128,8 +131,8 @@ export function SaveAppearance(theme: string, mode: string): $CancellablePromise
  * SaveSettings persists shared settings. Empty telemetryConfigPath / setupCompleted
  * keep current values (UI forms omit them).
  */
-export function SaveSettings(settings: racefeed$0.Settings): $CancellablePromise<racefeed$0.Settings> {
-    return $Call.ByID(849551334, settings);
+export function SaveSettings(prefs: settings$0.Settings): $CancellablePromise<settings$0.Settings> {
+    return $Call.ByID(849551334, prefs);
 }
 
 /**

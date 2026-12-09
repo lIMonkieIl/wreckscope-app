@@ -1,4 +1,5 @@
-// Package recovery classifies stuck/incident cars from timed observations.
+// Package recovery classifies stuck/incident cars from timed motion observations.
+// Game-agnostic: racefeed feeds samples; no WF2 packet knowledge here.
 package recovery
 
 import (

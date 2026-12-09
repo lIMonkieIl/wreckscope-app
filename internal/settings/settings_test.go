@@ -5,8 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"wreckscope/internal/racefeed"
 )
 
 func TestPathUsesAppData(t *testing.T) {
@@ -66,7 +64,7 @@ func TestUpdatesDirUnderAppData(t *testing.T) {
 func TestLoadSaveRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, fileName)
-	in := racefeed.Settings{Theme: "wreckscope", Mode: "system", SpeedUnit: "km/h"}
+	in := Settings{Theme: "wreckscope", Mode: "system", SpeedUnit: "km/h"}
 	if err := Save(path, in); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +96,7 @@ func TestLoadStripsUTF8BOM(t *testing.T) {
 func TestSaveJSONShape(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, fileName)
-	if err := Save(path, racefeed.Settings{Theme: "pine", Mode: "light"}); err != nil {
+	if err := Save(path, Settings{Theme: "pine", Mode: "light"}); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(path)

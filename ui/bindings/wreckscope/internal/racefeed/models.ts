@@ -4,6 +4,9 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as recovery$0 from "../recovery/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as settings$0 from "../settings/models.js";
 
 export type Car = recovery$0.Car;
 
@@ -252,39 +255,6 @@ export interface RaceDetails {
     "clock": number;
 }
 
-/**
- * Settings: UI + detection under %AppData%\WreckScope\settings.json.
- * TelemetryConfigPath is the game config.json path (game file stays separate).
- * SetupCompleted is first-run only, not "telemetry already enabled".
- */
-export interface Settings {
-    "drawTrackOutline": boolean;
-    "cautionSeconds": number;
-    "alertSeconds": number;
-    "speedThreshold": number;
-    "hideBots": boolean;
-    "speedUnit": string;
-    "muteAlertSound": boolean;
-    "theme": string;
-
-    /**
-     * system | light | dark
-     */
-    "mode": string;
-
-    /**
-     * race | recovery
-     */
-    "view": string;
-
-    /**
-     * classic only; legacy carboard|dev coerced
-     */
-    "layout": string;
-    "telemetryConfigPath"?: string;
-    "setupCompleted": boolean;
-}
-
 export interface Snapshot {
     "race"?: RaceDetails | null;
     "player"?: PlayerTelemetry | null;
@@ -295,7 +265,7 @@ export interface Snapshot {
     "packetCount": number;
     "packetTypes": { [_ in `${number}`]?: number } | null;
     "cars": Car[] | null;
-    "settings": Settings;
+    "settings": settings$0.Settings;
     "sessionRacing": boolean;
     "raceEpoch": number;
     "localSlot"?: number | null;

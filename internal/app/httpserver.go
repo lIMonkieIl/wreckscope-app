@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"wreckscope/internal/racefeed"
+	"wreckscope/internal/settings"
 )
 
 func (a *App) startHTTP(ctx context.Context) {
@@ -154,12 +154,12 @@ func (a *App) startHTTP(ctx context.Context) {
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, 4096)
 			defer r.Body.Close()
-			var settings racefeed.Settings
-			if err := json.NewDecoder(r.Body).Decode(&settings); err != nil {
+			var prefs settings.Settings
+			if err := json.NewDecoder(r.Body).Decode(&prefs); err != nil {
 				http.Error(w, "invalid JSON", http.StatusBadRequest)
 				return
 			}
-			saved, err := a.SaveSettings(settings)
+			saved, err := a.SaveSettings(prefs)
 			if err != nil {
 				log.Printf("Save settings: %v", err)
 				http.Error(w, "Could not save settings to disk.", http.StatusInternalServerError)

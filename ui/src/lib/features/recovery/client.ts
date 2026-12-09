@@ -16,7 +16,8 @@ async function useDesktopBridge(): Promise<boolean> {
 async function loadBindings() {
 	const app = await import('../../../../bindings/wreckscope/internal/app/app.js');
 	const { Events } = await import('@wailsio/runtime');
-	return { app, Events };
+	const { Telemetry } = await import('../../../../bindings/events/index.js');
+	return { app, Events, Telemetry };
 }
 
 async function postJSON(route: 'mode' | 'settings' | 'medic', payload: unknown) {
@@ -43,8 +44,8 @@ export function subscribeTelemetry(
 		try {
 			if (await useDesktopBridge()) {
 				if (cancelled) return;
-				const { app, Events } = await loadBindings();
-				unsubscribe = Events.On('telemetry', (event) => {
+				const { app, Events, Telemetry } = await loadBindings();
+				unsubscribe = Events.On(Telemetry, (event) => {
 					if (cancelled) return;
 					onSnapshot(event.data as TelemetrySnapshot);
 				});

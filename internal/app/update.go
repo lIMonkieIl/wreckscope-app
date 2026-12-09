@@ -35,7 +35,7 @@ func (a *App) emitUpdateChecking(active bool) {
 	if a.wails == nil {
 		return
 	}
-	a.wails.Event.Emit("update-checking", active)
+	a.wails.Event.Emit(EventUpdateChecking, active)
 }
 
 // CheckForUpdates queries GitHub Releases. Does not download.
@@ -49,9 +49,9 @@ func (a *App) CheckForUpdates() (update.Status, error) {
 	st, err := update.Check(ctx, a.wails)
 	if err == nil {
 		a.storeUpdateStatus(st)
-		a.wails.Event.Emit("update-status", st)
+		a.wails.Event.Emit(EventUpdateStatus, st)
 		if st.Available {
-			a.wails.Event.Emit("update-available", st)
+			a.wails.Event.Emit(EventUpdateAvailable, st)
 		}
 	} else {
 		a.emitUpdateChecking(false)
@@ -131,8 +131,8 @@ func (a *App) runQuietCheck() {
 		return
 	}
 	a.storeUpdateStatus(st)
-	a.wails.Event.Emit("update-status", st)
+	a.wails.Event.Emit(EventUpdateStatus, st)
 	if st.Available {
-		a.wails.Event.Emit("update-available", st)
+		a.wails.Event.Emit(EventUpdateAvailable, st)
 	}
 }

@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"wreckscope/internal/racefeed"
 	"wreckscope/internal/settings"
 	"wreckscope/internal/setup"
 )
@@ -87,9 +86,9 @@ func (a *App) migrateLegacyTelemetryPath() {
 	_ = a.rememberTelemetryPath(legacy)
 }
 
-func (a *App) persistSettings(value racefeed.Settings) (racefeed.Settings, error) {
+func (a *App) persistSettings(value settings.Settings) (settings.Settings, error) {
 	path, pathErr := settings.Path()
-	saved, err := a.engine.ApplySettings(value, func(next racefeed.Settings) error {
+	saved, err := a.engine.ApplySettings(value, func(next settings.Settings) error {
 		if pathErr != nil {
 			return pathErr
 		}

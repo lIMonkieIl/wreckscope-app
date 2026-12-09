@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"wreckscope/internal/racefeed"
 	"wreckscope/internal/settings"
 
 	wailsapp "github.com/wailsapp/wails/v3/pkg/application"
@@ -47,7 +46,7 @@ func TestServiceStartupKeepsCompletedAppearance(t *testing.T) {
 	settings.PathOverride = path
 	t.Cleanup(func() { settings.PathOverride = "" })
 
-	if err := settings.Save(path, racefeed.Settings{
+	if err := settings.Save(path, settings.Settings{
 		Theme: "pine", Mode: "light", SpeedUnit: "km/h", SetupCompleted: true,
 	}); err != nil {
 		t.Fatal(err)
@@ -73,7 +72,7 @@ func TestServiceStartupResetsIncompleteAppearance(t *testing.T) {
 	settings.PathOverride = path
 	t.Cleanup(func() { settings.PathOverride = "" })
 
-	if err := settings.Save(path, racefeed.Settings{
+	if err := settings.Save(path, settings.Settings{
 		Theme: "pine", Mode: "light", SpeedUnit: "km/h", SetupCompleted: false,
 	}); err != nil {
 		t.Fatal(err)
@@ -107,7 +106,7 @@ func TestSaveAppearancePersistsAndMerges(t *testing.T) {
 	t.Cleanup(func() { settings.PathOverride = "" })
 
 	application := New(embed.FS{})
-	_, err := application.SaveSettings(racefeed.Settings{
+	_, err := application.SaveSettings(settings.Settings{
 		SpeedUnit: "km/h",
 		Theme:     "crimson",
 		Mode:      "dark",
@@ -149,7 +148,7 @@ func TestLoadSettingsOnStartup(t *testing.T) {
 	settings.PathOverride = path
 	t.Cleanup(func() { settings.PathOverride = "" })
 
-	if err := settings.Save(path, racefeed.Settings{
+	if err := settings.Save(path, settings.Settings{
 		SpeedUnit: "mph",
 		Theme:     "dracula",
 		Mode:      "light",
@@ -188,7 +187,7 @@ func TestSetupCompletedGatesWizard(t *testing.T) {
 		t.Fatalf("after complete=%v", done)
 	}
 
-	saved, err := application.SaveSettings(racefeed.Settings{SpeedUnit: "mph", Theme: "pine", Mode: "light"})
+	saved, err := application.SaveSettings(settings.Settings{SpeedUnit: "mph", Theme: "pine", Mode: "light"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +198,7 @@ func TestSetupCompletedGatesWizard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var disk racefeed.Settings
+	var disk settings.Settings
 	if err := json.Unmarshal(raw, &disk); err != nil {
 		t.Fatal(err)
 	}

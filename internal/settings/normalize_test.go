@@ -1,4 +1,4 @@
-package racefeed
+package settings
 
 import "testing"
 
@@ -23,23 +23,20 @@ func TestNormalizeLayout(t *testing.T) {
 	}
 }
 
-func TestApplySettingsPersistsLayout(t *testing.T) {
+func TestNormalizeCoercesLegacyLayout(t *testing.T) {
 	t.Parallel()
-	e := New()
+	fallback := Default()
 	for _, layout := range []string{"dev", "carboard", "classic", "weird"} {
-		saved, err := e.ApplySettings(Settings{
-			Settings:  e.Settings().Settings,
+		got := Normalize(Settings{
+			Settings:  fallback.Settings,
 			SpeedUnit: "km/h",
 			Theme:     "wreckscope",
 			Mode:      "system",
 			View:      "recovery",
 			Layout:    layout,
-		}, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if saved.Layout != "classic" {
-			t.Fatalf("layout = %q, want classic (from %q)", saved.Layout, layout)
+		}, fallback)
+		if got.Layout != "classic" {
+			t.Fatalf("layout = %q, want classic (from %q)", got.Layout, layout)
 		}
 	}
 }

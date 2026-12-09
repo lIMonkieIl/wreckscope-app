@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"wreckscope/internal/racefeed"
 	"wreckscope/internal/settings"
 )
 
@@ -37,7 +36,7 @@ func TestRememberAndClearTelemetryPathInSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var disk racefeed.Settings
+	var disk settings.Settings
 	if err := json.Unmarshal(raw, &disk); err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +91,7 @@ func TestMigrateLegacyTelemetryPath(t *testing.T) {
 }
 
 func containsPath(raw []byte, path string) bool {
-	var settings racefeed.Settings
+	var settings settings.Settings
 	if json.Unmarshal(raw, &settings) != nil {
 		return false
 	}
@@ -109,7 +108,7 @@ func TestSaveSettingsPreservesTelemetryPath(t *testing.T) {
 	if err := app.rememberTelemetryPath(config); err != nil {
 		t.Fatal(err)
 	}
-	saved, err := app.SaveSettings(racefeed.Settings{
+	saved, err := app.SaveSettings(settings.Settings{
 		SpeedUnit: "mph",
 		Theme:     "pine",
 		Mode:      "light",

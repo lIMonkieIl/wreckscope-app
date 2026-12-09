@@ -9,84 +9,58 @@ import (
 	"time"
 
 	detector "wreckscope/internal/recovery"
+	"wreckscope/internal/settings"
 )
 
 type Car = detector.Car
 
-// Settings: UI + detection under %AppData%\WreckScope\settings.json.
-// TelemetryConfigPath is the game config.json path (game file stays separate).
-// SetupCompleted is first-run only, not "telemetry already enabled".
-type Settings struct {
-	DrawTrackOutline bool `json:"drawTrackOutline"`
-	detector.Settings
-	SpeedUnit           string `json:"speedUnit"`
-	MuteAlertSound      bool   `json:"muteAlertSound"`
-	Theme               string `json:"theme"`
-	Mode                string `json:"mode"` // system | light | dark
-	View                string `json:"view"` // race | recovery
-	Layout              string `json:"layout"` // classic only; legacy carboard|dev coerced
-	TelemetryConfigPath string `json:"telemetryConfigPath,omitempty"`
-	SetupCompleted      bool   `json:"setupCompleted"`
-}
-
 type Snapshot struct {
-	Race          *RaceDetails     `json:"race,omitempty"`
-	Player        *PlayerTelemetry `json:"player,omitempty"`
-	Standings     []Standing       `json:"standings"`
-	Mode          string           `json:"mode"`
-	Connection    string           `json:"connection"`
-	LastPacket    string           `json:"lastPacket"`
-	PacketCount   uint64           `json:"packetCount"`
-	PacketTypes   map[int]uint64   `json:"packetTypes"`
-	Cars          []Car            `json:"cars"`
-	Settings      Settings         `json:"settings"`
-	SessionRacing bool             `json:"sessionRacing"`
-	RaceEpoch     uint64           `json:"raceEpoch"`
-	LocalSlot     *int             `json:"localSlot,omitempty"`
-	Medics        []int            `json:"medics"` // player slots assigned as medics (no cap)
-	Visibility    *byte            `json:"participantVisibility,omitempty"`
-	Message       string           `json:"message"`
+	Race          *RaceDetails      `json:"race,omitempty"`
+	Player        *PlayerTelemetry  `json:"player,omitempty"`
+	Standings     []Standing        `json:"standings"`
+	Mode          string            `json:"mode"`
+	Connection    string            `json:"connection"`
+	LastPacket    string            `json:"lastPacket"`
+	PacketCount   uint64            `json:"packetCount"`
+	PacketTypes   map[int]uint64    `json:"packetTypes"`
+	Cars          []Car             `json:"cars"`
+	Settings      settings.Settings `json:"settings"`
+	SessionRacing bool              `json:"sessionRacing"`
+	RaceEpoch     uint64            `json:"raceEpoch"`
+	LocalSlot     *int              `json:"localSlot,omitempty"`
+	Medics        []int             `json:"medics"` // player slots assigned as medics (no cap)
+	Visibility    *byte             `json:"participantVisibility,omitempty"`
+	Message       string            `json:"message"`
 }
 type Engine struct {
-	raceDetails *RaceDetails
-	standings   [36]Standing
-	player         *PlayerTelemetry
-	playerAt       time.Time
-	visibility     byte
-	hasVisibility  bool
-	clock          func() time.Time
-	mu          sync.Mutex
-	detector    *detector.Engine
-	settings    Settings
-	packetCount uint64
-	packetTypes map[int]uint64
-	lastPacket  time.Time
-	mainAt      time.Time
-	clockAt     time.Time
-	sessionMS   int32
-	raceMS      int32
-	raceEpoch   uint64
-	localSlot   int
-	localName   string
-	racing      bool
-	mode        string
-	message     string
-	medics      map[int]struct{}
+	raceDetails   *RaceDetails
+	standings     [36]Standing
+	player        *PlayerTelemetry
+	playerAt      time.Time
+	visibility    byte
+	hasVisibility bool
+	clock         func() time.Time
+	mu            sync.Mutex
+	detector      *detector.Engine
+	settings      settings.Settings
+	packetCount   uint64
+	packetTypes   map[int]uint64
+	lastPacket    time.Time
+	mainAt        time.Time
+	clockAt       time.Time
+	sessionMS     int32
+	raceMS        int32
+	raceEpoch     uint64
+	localSlot     int
+	localName     string
+	racing        bool
+	mode          string
+	message       string
+	medics        map[int]struct{}
 }
 
 func New() *Engine {
 	return NewWithClock(time.Now)
-}
-
-func defaultSettings() Settings {
-	return Settings{
-		Settings:  detector.Settings{CautionSeconds: 1.0, AlertSeconds: 3.5, SpeedThreshold: 3.0},
-		SpeedUnit: "km/h",
-		Theme:     "wreckscope",
-		Mode:      "system",
-		View:      "recovery",
-		Layout:    "classic",
-	}
 }
 
 // NewWithClock: for capture replay (clock from packet timestamps).
@@ -95,7 +69,7 @@ func NewWithClock(clock func() time.Time) *Engine {
 		clock:       clock,
 		detector:    detector.New(),
 		packetTypes: map[int]uint64{},
-		settings:    defaultSettings(),
+		settings:    settings.Default(),
 		mode:        "live",
 		medics:      map[int]struct{}{},
 	}
@@ -144,50 +118,11 @@ func (e *Engine) Medics() []int {
 	return e.medicSlotsLocked()
 }
 
-func normalizeAppearance(theme, mode, fallbackTheme, fallbackMode string) (string, string) {
-	if theme == "" {
-		theme = fallbackTheme
-	}
-	if theme == "" {
-		theme = "wreckscope"
-	}
-	switch mode {
-	case "system", "light", "dark":
-	default:
-		mode = fallbackMode
-	}
-	if mode == "" {
-		mode = "system"
-	}
-	return theme, mode
-}
-
-func normalizeView(view, fallback string) string {
-	switch view {
-	case "race", "recovery":
-		return view
-	}
-	if fallback == "race" || fallback == "recovery" {
-		return fallback
-	}
-	return "recovery"
-}
-
-func normalizeLayout(_, _ string) string {
-	// Classic-only: coerce legacy carboard/dev (and anything else) to classic.
-	return "classic"
-}
-
 // ApplySettings updates settings only after persist succeeds (when set).
-func (e *Engine) ApplySettings(s Settings, persist func(Settings) error) (Settings, error) {
+func (e *Engine) ApplySettings(s settings.Settings, persist func(settings.Settings) error) (settings.Settings, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if s.SpeedUnit != "mph" && s.SpeedUnit != "km/h" {
-		s.SpeedUnit = e.settings.SpeedUnit
-	}
-	s.Theme, s.Mode = normalizeAppearance(s.Theme, s.Mode, e.settings.Theme, e.settings.Mode)
-	s.View = normalizeView(s.View, e.settings.View)
-	s.Layout = normalizeLayout(s.Layout, e.settings.Layout)
+	s = settings.Normalize(s, e.settings)
 	s.Settings = e.detector.Settings(s.Settings)
 	if persist != nil {
 		if err := persist(s); err != nil {
@@ -199,7 +134,7 @@ func (e *Engine) ApplySettings(s Settings, persist func(Settings) error) (Settin
 	return e.settings, nil
 }
 
-func (e *Engine) Settings() Settings {
+func (e *Engine) Settings() settings.Settings {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.settings

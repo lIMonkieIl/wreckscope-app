@@ -9,6 +9,7 @@ import (
 	"wreckscope/internal/update"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 //go:embed all:ui/dist
@@ -51,7 +52,7 @@ func main() {
 		log.Printf("Updater: %v", err)
 	}
 
-	wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
+	win := wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "WreckScope",
 		Width:            1280,
 		Height:           800,
@@ -64,6 +65,10 @@ func main() {
 			// Lets app-region / --wails-draggable title-bar chrome behave natively.
 			NonClientRegionSupport: true,
 		},
+	})
+	// Start stopping UDP/LAN as soon as the window closes (before ServiceShutdown wait).
+	win.RegisterHook(events.Common.WindowClosing, func(_ *application.WindowEvent) {
+		service.StopBackground()
 	})
 
 	if err := wailsApp.Run(); err != nil {

@@ -83,12 +83,13 @@ export function onUpdateStatus(handler: (status: UpdateStatus) => void) {
 		try {
 			if (!(await whenDesktopRuntimeReady()) || cancelled) return;
 			const { Events } = await import('@wailsio/runtime');
+			const { UpdateStatus, UpdateAvailable } = await import('../../../../bindings/events/index.js');
 			if (cancelled) return;
 			const onEvent = (event: { data?: unknown }) => {
 				handler(asStatus(event.data as Record<string, unknown>));
 			};
-			const stopStatus = Events.On('update-status', onEvent);
-			const stopAvailable = Events.On('update-available', onEvent);
+			const stopStatus = Events.On(UpdateStatus, onEvent);
+			const stopAvailable = Events.On(UpdateAvailable, onEvent);
 			unsubscribe = () => {
 				stopStatus?.();
 				stopAvailable?.();
@@ -111,8 +112,9 @@ export function onUpdateChecking(handler: (checking: boolean) => void) {
 		try {
 			if (!(await whenDesktopRuntimeReady()) || cancelled) return;
 			const { Events } = await import('@wailsio/runtime');
+			const { UpdateChecking } = await import('../../../../bindings/events/index.js');
 			if (cancelled) return;
-			unsubscribe = Events.On('update-checking', (event: { data?: unknown }) => {
+			unsubscribe = Events.On(UpdateChecking, (event: { data?: unknown }) => {
 				const raw = Array.isArray(event.data) ? event.data[0] : event.data;
 				handler(raw === true || raw === 'true');
 			});

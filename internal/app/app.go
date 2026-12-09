@@ -1,13 +1,12 @@
+// Package app is the Wails service facade: UDP, LAN HTTP, bindings, and lifecycle.
 package app
 
 import (
 	"context"
 	"embed"
 	"log"
-	"net"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -16,7 +15,6 @@ import (
 	"wreckscope/internal/settings"
 	"wreckscope/internal/setup"
 	"wreckscope/internal/update"
-	"wreckscope/internal/wf2"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -37,11 +35,12 @@ type App struct {
 
 	httpServer *http.Server
 	cancel     context.CancelFunc
+	stopOnce   sync.Once
 	wg         sync.WaitGroup
 
-	listenMu   sync.Mutex
-	httpReady  bool
-	udpReady   bool
+	listenMu    sync.Mutex
+	httpReady   bool
+	udpReady    bool
 	httpBindErr string
 	udpBindErr  string
 
@@ -116,10 +115,20 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 	return nil
 }
 
+// StopBackground cancels UDP/LAN/demo/emit loops (idempotent).
+// Call from WindowClosing so listeners release before process exit.
+//
+//wails:ignore
+func (a *App) StopBackground() {
+	a.stopOnce.Do(func() {
+		if a.cancel != nil {
+			a.cancel()
+		}
+	})
+}
+
 func (a *App) ServiceShutdown() error {
-	if a.cancel != nil {
-		a.cancel()
-	}
+	a.StopBackground()
 	done := make(chan struct{})
 	go func() {
 		a.wg.Wait()
@@ -178,97 +187,6 @@ func (a *App) refreshBindMessage() {
 	a.notify()
 }
 
-func (a *App) listenUDP(ctx context.Context) {
-	sock, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: a.udpPort})
-	if err != nil {
-		msg := "UDP " + strconv.Itoa(a.udpPort) + " in use — close the other recovery tool"
-		log.Printf("UDP bind failed: %v", err)
-		a.setUDPListen(false, msg)
-		return
-	}
-	defer sock.Close()
-	a.setUDPListen(true, "")
-	log.Printf("UDP listening 127.0.0.1:%d", a.udpPort)
-	_ = sock.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
-	buf := make([]byte, 65535)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		default:
-		}
-		_ = sock.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
-		n, _, err := sock.ReadFromUDP(buf)
-		if err != nil {
-			if ne, ok := err.(net.Error); ok && ne.Timeout() {
-				continue
-			}
-			if ctx.Err() != nil {
-				return
-			}
-			log.Printf("UDP error: %v", err)
-			continue
-		}
-		if a.engine.Mode() != "live" {
-			continue
-		}
-		if wf2.Decode(buf[:n], a.engine) {
-			a.notify()
-		}
-	}
-}
-
-func (a *App) demoLoop(ctx context.Context) {
-	if !a.demoFeaturesEnabled() {
-		if a.engine.Mode() == "demo" {
-			a.engine.SetMode("live")
-			a.notify()
-		}
-		return
-	}
-	t := 0.0
-	ticker := time.NewTicker(100 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if a.engine.Mode() == "demo" {
-				a.engine.DemoTick(t)
-				a.notify()
-				t += 0.1
-			} else {
-				t = 0
-			}
-		}
-	}
-}
-
-func (a *App) emitLoop(ctx context.Context) {
-	frame := time.NewTicker(33 * time.Millisecond)
-	refresh := time.NewTicker(100 * time.Millisecond)
-	defer frame.Stop()
-	defer refresh.Stop()
-	dirty := true
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-a.signal:
-			dirty = true
-		case <-refresh.C:
-			dirty = true
-		case <-frame.C:
-			if !dirty || a.wails == nil {
-				continue
-			}
-			dirty = false
-			a.wails.Event.Emit("telemetry", a.engine.Snapshot())
-		}
-	}
-}
-
 func (a *App) Snapshot() racefeed.Snapshot {
 	return a.engine.Snapshot()
 }
@@ -304,22 +222,22 @@ func (a *App) SetMode(mode string) error {
 	return nil
 }
 
-func (a *App) GetSettings() racefeed.Settings {
+func (a *App) GetSettings() settings.Settings {
 	return a.engine.Settings()
 }
 
 // SaveSettings persists shared settings. Empty telemetryConfigPath / setupCompleted
 // keep current values (UI forms omit them).
-func (a *App) SaveSettings(settings racefeed.Settings) (racefeed.Settings, error) {
+func (a *App) SaveSettings(prefs settings.Settings) (settings.Settings, error) {
 	current := a.engine.Settings()
-	if strings.TrimSpace(settings.TelemetryConfigPath) == "" {
-		settings.TelemetryConfigPath = current.TelemetryConfigPath
+	if strings.TrimSpace(prefs.TelemetryConfigPath) == "" {
+		prefs.TelemetryConfigPath = current.TelemetryConfigPath
 	}
-	settings.SetupCompleted = current.SetupCompleted
-	return a.persistSettings(settings)
+	prefs.SetupCompleted = current.SetupCompleted
+	return a.persistSettings(prefs)
 }
 
-func (a *App) SaveAppearance(theme, mode string) (racefeed.Settings, error) {
+func (a *App) SaveAppearance(theme, mode string) (settings.Settings, error) {
 	current := a.engine.Settings()
 	current.Theme = theme
 	current.Mode = mode
@@ -344,11 +262,11 @@ func (a *App) CompleteSetup() (map[string]interface{}, error) {
 	return a.SetupStatus(), nil
 }
 
-func (a *App) emitSettings(settings racefeed.Settings) {
+func (a *App) emitSettings(prefs settings.Settings) {
 	if a.wails == nil {
 		return
 	}
-	a.wails.Event.Emit("settings", settings)
+	a.wails.Event.Emit(EventSettings, prefs)
 }
 
 // PhoneAccess: LAN phone URLs for the Device view QR. Full app, not view-only.
@@ -375,7 +293,6 @@ func (a *App) PhoneAccess() map[string]interface{} {
 	}
 	return out
 }
-
 
 func (a *App) TelemetryStatus() map[string]interface{} {
 	return a.ProbeTelemetry()

@@ -1,3 +1,4 @@
+// Package settings owns AppData paths and persisted WreckScope prefs (settings.json).
 package settings
 
 import (
@@ -5,8 +6,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-
-	"wreckscope/internal/racefeed"
 )
 
 const (
@@ -65,8 +64,9 @@ func dataDir() (string, error) {
 	return filepath.Join(root, appDataFolder), nil
 }
 
-func Load(path string) (racefeed.Settings, error) {
-	var value racefeed.Settings
+// Load reads settings.json (UTF-8 BOM allowed).
+func Load(path string) (Settings, error) {
+	var value Settings
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return value, err
@@ -76,7 +76,7 @@ func Load(path string) (racefeed.Settings, error) {
 }
 
 // Save writes atomically.
-func Save(path string, value racefeed.Settings) error {
+func Save(path string, value Settings) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err

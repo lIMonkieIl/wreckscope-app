@@ -1,30 +1,32 @@
+// Package wf2 decodes Wreckfest 2 (Pino) UDP telemetry into the racefeed engine.
+// Wire types track layout.json / Wreckfest2Structs.cs; racefeed holds the UI model.
 package wf2
 
 // Decoded Pino UDP structs. Field names track layout.json / Wreckfest2Structs.cs.
 // Reserved blobs without documented meaning are omitted (skipped at decode).
 
 type Header struct {
-	Signature  string `json:"signature"`
-	Type       byte   `json:"type"`
-	StatusFlags byte  `json:"statusFlags"`
-	SessionMS  int32  `json:"sessionMs"`
-	RaceMS     int32  `json:"raceMs"`
+	Signature   string `json:"signature"`
+	Type        byte   `json:"type"`
+	StatusFlags byte   `json:"statusFlags"`
+	SessionMS   int32  `json:"sessionMs"`
+	RaceMS      int32  `json:"raceMs"`
 }
 
 type Session struct {
-	TrackID       string   `json:"trackId"`
-	TrackName     string   `json:"trackName"`
-	TrackLength   float64  `json:"trackLength"`
-	Laps          int16    `json:"laps"`
-	EventLength   int16    `json:"eventLength"`
-	GridSize      byte     `json:"gridSize"`
-	GridRemaining byte     `json:"gridRemaining"`
-	SectorCount   byte     `json:"sectorCount"`
-	SectorFract1  float64  `json:"sectorFract1"`
-	SectorFract2  float64  `json:"sectorFract2"`
-	GameMode      byte     `json:"gameMode"`
-	DamageMode    byte     `json:"damageMode"`
-	Status        byte     `json:"status"` // SessionStatus from layout.json
+	TrackID       string  `json:"trackId"`
+	TrackName     string  `json:"trackName"`
+	TrackLength   float64 `json:"trackLength"`
+	Laps          int16   `json:"laps"`
+	EventLength   int16   `json:"eventLength"`
+	GridSize      byte    `json:"gridSize"`
+	GridRemaining byte    `json:"gridRemaining"`
+	SectorCount   byte    `json:"sectorCount"`
+	SectorFract1  float64 `json:"sectorFract1"`
+	SectorFract2  float64 `json:"sectorFract2"`
+	GameMode      byte    `json:"gameMode"`
+	DamageMode    byte    `json:"damageMode"`
+	Status        byte    `json:"status"` // SessionStatus from layout.json
 }
 
 type Leaderboard struct {
@@ -91,7 +93,7 @@ type Info struct {
 
 // Damage holds unpacked 3-bit part states (0..4) for DamagePartCount entries.
 type Damage struct {
-	Parts [DamagePartCount]byte `json:"parts"`
+	Parts [DamagePartCount]byte      `json:"parts"`
 	Raw   [DamageBytesPerDriver]byte `json:"raw"`
 }
 
@@ -104,11 +106,11 @@ type Assists struct {
 }
 
 type Chassis struct {
-	TrackWidth             [2]float64 `json:"trackWidth"`
-	WheelBase              float64    `json:"wheelBase"`
-	SteeringWheelLockToLock int32     `json:"steeringWheelLockToLock"`
-	SteeringLock           float64    `json:"steeringLock"`
-	CornerWeights          [4]float64 `json:"cornerWeights"`
+	TrackWidth              [2]float64 `json:"trackWidth"`
+	WheelBase               float64    `json:"wheelBase"`
+	SteeringWheelLockToLock int32      `json:"steeringWheelLockToLock"`
+	SteeringLock            float64    `json:"steeringLock"`
+	CornerWeights           [4]float64 `json:"cornerWeights"`
 }
 
 type Driveline struct {
@@ -171,13 +173,13 @@ type Tire struct {
 }
 
 type CarFull struct {
-	Assists     Assists  `json:"assists"`
-	Chassis     Chassis  `json:"chassis"`
-	Driveline   Driveline `json:"driveline"`
-	Engine      Engine   `json:"engine"`
-	Input       Input    `json:"input"`
-	Orientation Motion   `json:"orientation"` // position + quaternion + extents (speed unused)
-	Velocity    Velocity `json:"velocity"`
+	Assists     Assists         `json:"assists"`
+	Chassis     Chassis         `json:"chassis"`
+	Driveline   Driveline       `json:"driveline"`
+	Engine      Engine          `json:"engine"`
+	Input       Input           `json:"input"`
+	Orientation Motion          `json:"orientation"` // position + quaternion + extents (speed unused)
+	Velocity    Velocity        `json:"velocity"`
 	Tires       [TireCount]Tire `json:"tires"`
 }
 
@@ -188,17 +190,17 @@ type InputExtended struct {
 
 // PacketMain is the local-player + session datagram (type 0).
 type PacketMain struct {
-	Header         Header         `json:"header"`
-	MarshalFlags   uint16         `json:"marshalFlags"`
-	Leaderboard    Leaderboard    `json:"leaderboard"`
-	Timing         Timing         `json:"timing"`
-	Sectors        TimingSectors  `json:"sectors"`
-	Info           Info           `json:"info"`
-	Damage         Damage         `json:"damage"`
-	Car            CarFull        `json:"car"`
-	Session        Session        `json:"session"`
-	PlayerStatus   uint16         `json:"playerStatusFlags"`
-	InputExtended  InputExtended  `json:"inputExtended"`
+	Header        Header        `json:"header"`
+	MarshalFlags  uint16        `json:"marshalFlags"`
+	Leaderboard   Leaderboard   `json:"leaderboard"`
+	Timing        Timing        `json:"timing"`
+	Sectors       TimingSectors `json:"sectors"`
+	Info          Info          `json:"info"`
+	Damage        Damage        `json:"damage"`
+	Car           CarFull       `json:"car"`
+	Session       Session       `json:"session"`
+	PlayerStatus  uint16        `json:"playerStatusFlags"`
+	InputExtended InputExtended `json:"inputExtended"`
 }
 
 type PacketParticipantsLeaderboard struct {
