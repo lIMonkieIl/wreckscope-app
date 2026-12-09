@@ -25,11 +25,6 @@ export interface Settings {
      * race | recovery
      */
     "view": string;
-
-    /**
-     * classic only; legacy carboard|dev coerced
-     */
-    "layout": string;
     "telemetryConfigPath"?: string;
     "setupCompleted": boolean;
 }

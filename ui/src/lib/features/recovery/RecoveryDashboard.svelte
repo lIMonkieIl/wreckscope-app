@@ -72,7 +72,6 @@
 		theme: 'wreckscope',
 		mode: 'system',
 		view: 'recovery',
-		layout: 'classic',
 	};
 
 	function normalizeView(value?: string): DashboardView {
@@ -83,7 +82,6 @@
 		return {
 			...settings,
 			view: normalizeView(settings.view),
-			layout: 'classic',
 			theme: settings.theme || defaults.theme,
 			mode: (settings.mode || defaults.mode) as DisplayMode,
 		};
@@ -820,7 +818,6 @@
 			speedUnit: defaults.speedUnit,
 			drawTrackOutline: false,
 			view: defaults.view,
-			layout: 'classic',
 		});
 	}
 	function resetDetectionSettings() {

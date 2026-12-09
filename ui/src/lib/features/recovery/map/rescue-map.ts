@@ -1,6 +1,6 @@
 import { trackOutline } from './track-outline';
 import { displaySpeed } from '../speed';
-import type { RecoveryCar, SpeedUnit, TelemetrySnapshot } from '../telemetry';
+import type { RaceDetails, RecoveryCar, SpeedUnit, TelemetrySnapshot } from '../telemetry';
 
 type Point = { x: number; y?: number; z: number };
 type ScreenPoint = { x: number; y: number };
@@ -175,6 +175,8 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		lapTrace = new Map<number, Point[]>();
 	let finishPoint: TrackMarker | null = null,
 		sectorPoints: TrackMarker[] = [];
+	/** Closed-lap geometry used to place SectorFract markers (and refresh when race updates). */
+	let closedLap: { trace: Point[]; distances: number[]; length: number } | null = null;
 	let zoom = 1,
 		viewCenter: Point | null = null,
 		mapProjection: Projection | null = null;
@@ -203,6 +205,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		lapTrace.clear();
 		finishPoint = null;
 		sectorPoints = [];
+		closedLap = null;
 		trackBounds = null;
 		mapProjection = null;
 		viewCenter = null;
@@ -217,6 +220,45 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		const a = trace[Math.max(0, index - 1)],
 			b = trace[Math.min(trace.length - 1, index + 1)];
 		return Math.atan2(b.z - a.z, b.x - a.x);
+	}
+	/** Lap-progress splits from Pino session (N sectors → up to N-1 fracts). No fake thirds. */
+	function sectorFracsFromRace(race?: RaceDetails | null): number[] {
+		if (!race) return [];
+		const count = race.sectorCount ?? 0;
+		const out: number[] = [];
+		const take = (value: number | undefined, minSectors: number) => {
+			if (count < minSectors || value == null || !Number.isFinite(value)) return;
+			if (value > 0 && value < 1) out.push(value);
+		};
+		take(race.sectorFract1, 2);
+		take(race.sectorFract2, 3);
+		return [...new Set(out)].sort((a, b) => a - b);
+	}
+	function markersAlongLap(
+		trace: Point[],
+		distances: number[],
+		length: number,
+		fracs: number[],
+	): TrackMarker[] {
+		if (!trace.length || length <= 0 || !fracs.length) return [];
+		return fracs.map((frac) => {
+			const target = length * frac;
+			let i = distances.findIndex((d) => d >= target);
+			if (i < 0) i = distances.length - 1;
+			return { ...trace[i], heading: trackHeading(trace, i) };
+		});
+	}
+	function refreshSectorPoints() {
+		if (!closedLap) {
+			sectorPoints = [];
+			return;
+		}
+		sectorPoints = markersAlongLap(
+			closedLap.trace,
+			closedLap.distances,
+			closedLap.length,
+			sectorFracsFromRace(latest?.race),
+		);
 	}
 	function updateTrackLearning(c: RecoveryCar) {
 		if (!Number.isFinite(c.x) || !Number.isFinite(c.z) || !Number.isFinite(c.lap) || c.lap < 1)
@@ -237,10 +279,8 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 					Math.hypot(trace[0].x - pos.x, trace[0].z - pos.z) < Math.min(60, length * 0.05)
 				) {
 					finishPoint = { ...pos, heading: trackHeading(trace, trace.length - 1) };
-					sectorPoints = [1 / 3, 2 / 3].map((frac) => {
-						const i = distances.findIndex((d) => d >= length * frac);
-						return { ...trace[i], heading: trackHeading(trace, i) };
-					});
+					closedLap = { trace: trace.slice(), distances, length };
+					refreshSectorPoints();
 				}
 			}
 		}
@@ -464,7 +504,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			);
 		}
 		feature(finishPoint, 'START / FINISH', '#ff6268');
-		sectorPoints.forEach((p, i) => feature(p, `SECTOR ${i + 1} (EST.)`, '#9ca6ad'));
+		sectorPoints.forEach((p, i) => feature(p, `SECTOR ${i + 1}`, '#9ca6ad'));
 		for (const c of cars) {
 			if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) continue;
 			const [x, y] = point(c),
@@ -840,6 +880,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			latest = snapshot;
 			unrecoverable = dismissed;
 			medicSlots = new Set(snapshot.medics ?? []);
+			if (closedLap) refreshSectorPoints();
 			redrawMap();
 		},
 		follow(slot: number | null) {

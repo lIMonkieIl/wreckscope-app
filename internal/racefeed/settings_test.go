@@ -6,23 +6,26 @@ import (
 	"wreckscope/internal/settings"
 )
 
-func TestApplySettingsCoercesLayout(t *testing.T) {
+func TestApplySettingsPersistsView(t *testing.T) {
 	t.Parallel()
 	e := New()
-	for _, layout := range []string{"dev", "carboard", "classic", "weird"} {
-		saved, err := e.ApplySettings(settings.Settings{
-			Settings:  e.Settings().Settings,
-			SpeedUnit: "km/h",
-			Theme:     "wreckscope",
-			Mode:      "system",
-			View:      "recovery",
-			Layout:    layout,
-		}, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if saved.Layout != "classic" {
-			t.Fatalf("layout = %q, want classic (from %q)", saved.Layout, layout)
-		}
+	saved, err := e.ApplySettings(settings.Settings{
+		Settings:  e.Settings().Settings,
+		SpeedUnit: "mph",
+		Theme:     "wreckscope",
+		Mode:      "dark",
+		View:      "race",
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.View != "race" {
+		t.Fatalf("view = %q, want race", saved.View)
+	}
+	if saved.SpeedUnit != "mph" {
+		t.Fatalf("speedUnit = %q, want mph", saved.SpeedUnit)
+	}
+	if saved.Mode != "dark" {
+		t.Fatalf("mode = %q, want dark", saved.Mode)
 	}
 }

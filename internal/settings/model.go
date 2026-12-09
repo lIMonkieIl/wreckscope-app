@@ -13,9 +13,8 @@ type Settings struct {
 	SpeedUnit           string `json:"speedUnit"`
 	MuteAlertSound      bool   `json:"muteAlertSound"`
 	Theme               string `json:"theme"`
-	Mode                string `json:"mode"`   // system | light | dark
-	View                string `json:"view"`   // race | recovery
-	Layout              string `json:"layout"` // classic only; legacy carboard|dev coerced
+	Mode                string `json:"mode"` // system | light | dark
+	View                string `json:"view"` // race | recovery
 	TelemetryConfigPath string `json:"telemetryConfigPath,omitempty"`
 	SetupCompleted      bool   `json:"setupCompleted"`
 }
@@ -28,7 +27,6 @@ func Default() Settings {
 		Theme:     "wreckscope",
 		Mode:      "system",
 		View:      "recovery",
-		Layout:    "classic",
 	}
 }
 
@@ -42,7 +40,6 @@ func Normalize(s, fallback Settings) Settings {
 	}
 	s.Theme, s.Mode = normalizeAppearance(s.Theme, s.Mode, fallback.Theme, fallback.Mode)
 	s.View = normalizeView(s.View, fallback.View)
-	s.Layout = normalizeLayout(s.Layout, fallback.Layout)
 	return s
 }
 
@@ -73,9 +70,4 @@ func normalizeView(view, fallback string) string {
 		return fallback
 	}
 	return "recovery"
-}
-
-func normalizeLayout(_, _ string) string {
-	// Classic-only: coerce legacy carboard/dev (and anything else) to classic.
-	return "classic"
 }

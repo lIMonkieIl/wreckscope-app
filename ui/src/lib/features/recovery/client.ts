@@ -107,11 +107,15 @@ export async function toggleMedic(slot: number): Promise<number[]> {
 }
 
 export async function saveDetectionSettings(settings: DetectionSettings) {
+	const prefs = {
+		...settings,
+		setupCompleted: settings.setupCompleted ?? false,
+	};
 	if (await useDesktopBridge()) {
 		const { app } = await loadBindings();
-		return (await app.SaveSettings(settings)) as DetectionSettings;
+		return (await app.SaveSettings(prefs)) as DetectionSettings;
 	}
-	return (await postJSON('settings', settings)) as DetectionSettings;
+	return (await postJSON('settings', prefs)) as DetectionSettings;
 }
 
 export async function getPhoneAccess(): Promise<PhoneAccess> {
