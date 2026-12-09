@@ -1,35 +1,24 @@
-# Build Directory
+# Build directory
 
-The build directory is used to house all the build files and assets for your application. 
+Windows packaging assets for WreckScope (Wails v3). Non-Windows platform trees were removed — release is NSIS-only.
 
-The structure is:
+## Layout
 
-* bin - Output directory
-* darwin - macOS specific files
-* windows - Windows specific files
+- `config.yml` — product info / version / `wails3 dev` config
+- `appicon.png` — source icon (`common:generate:icons` → `windows/icon.ico`)
+- `Taskfile.yml` — shared tasks (UI build, bindings, icons)
+- `windows/` — manifest, `info.json`, icon, NSIS (`nsis/project.nsi`)
 
-## Mac
+## Package (preferred)
 
-The `darwin` directory holds files specific to Mac builds.
-These may be customised and used as part of the build. To return these files to the default state, delete them
-and
-build with `wails build`.
+From the repo root:
 
-The directory contains the following files:
+```powershell
+.\scripts\package-windows.ps1
+```
 
-- `Info.plist` - the main plist file used for Mac builds. It is used when building using `wails build`.
-- `Info.dev.plist` - same as the main plist file but used when building using `wails dev`.
+That stamps version metadata from `config.yml` (or `-Version`), runs `wails3 task windows:package`, copies the installer to `dist\windows\`, writes `SHA256SUMS`, and verifies stamps.
 
-## Windows
+CI (`.github/workflows/release.yml`) runs the same script, then GoReleaser attaches the draft release assets.
 
-The `windows` directory contains the manifest and rc files used when building with `wails build`.
-These may be customised for your application. To return these files to the default state, delete them and
-build with `wails build`.
-
-- `icon.ico` - The icon used for the application. This is used when building using `wails build`. If you wish to
-  use a different icon, replace this file with your own. If it is missing, a new `icon.ico` file
-  will be created using the `appicon.png` file in the build directory.
-- `installer/*` - The files used to create the Windows installer. These are used when building using `wails build`.
-- `info.json` - Application details used for Windows builds. The data here will be used by the Windows installer,
-  as well as the application itself (right click the exe -> properties -> details)
-- `wails.exe.manifest` - The main application manifest file.
+Binary-only (no installer): `wails3 task build VERSION=0.1.0` → `bin\WreckScope.exe`.

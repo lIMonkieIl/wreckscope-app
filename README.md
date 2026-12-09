@@ -96,10 +96,15 @@ LAN dashboard listens on TCP `8080` by default. Use Device view for the phone QR
 ## Layout
 
 ```
-main.go          Wails v3 entry (embeds ui/dist)
-internal/        app, settings, setup, update, version, racefeed, recovery, wf2
-ui/              Svelte UI + generated bindings/
-build/           Taskfiles, config.yml, icons, NSIS
-scripts/         Windows package script
-bin/             build output
+main.go                 Wails v3 entry (embeds ui/dist)
+internal/               app, settings, setup, update, version, racefeed, recovery, wf2
+ui/                     Svelte UI + generated bindings/
+build/                  config.yml, icons, Taskfiles
+build/windows/          manifest, info.json, NSIS (release-active path)
+scripts/                package-windows, stamp-windows-version, verify-windows-package
+.github/workflows/      release.yml (Windows NSIS → draft GitHub Release)
+bin/                    build output (gitignored)
+dist/windows/           installer + SHA256SUMS (gitignored)
 ```
+
+Windows desktop only; phone UI is the LAN dashboard in a browser.
