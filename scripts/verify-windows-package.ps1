@@ -18,7 +18,7 @@ $installerBin = Join-Path $Root "bin\WreckScope-$Arch-installer.exe"
 
 $failed = @()
 
-function Check-FileVersion([string]$Path, [string]$Label) {
+function Test-FileVersion([string]$Path, [string]$Label) {
 	if (-not (Test-Path $Path)) {
 		$script:failed += "missing $Label ($Path)"
 		return
@@ -33,7 +33,7 @@ function Check-FileVersion([string]$Path, [string]$Label) {
 	Write-Host "OK $Label FileVersion=$($vi.FileVersion) ProductVersion=$($vi.ProductVersion)"
 }
 
-function Check-AsciiContains([string]$Path, [string]$Needle, [string]$Label) {
+function Test-AsciiContains([string]$Path, [string]$Needle, [string]$Label) {
 	if (-not (Test-Path $Path)) {
 		$script:failed += "missing $Label ($Path)"
 		return
@@ -48,14 +48,14 @@ function Check-AsciiContains([string]$Path, [string]$Needle, [string]$Label) {
 	}
 }
 
-Check-FileVersion $exe "WreckScope.exe"
-Check-FileVersion $setup "setup.exe"
+Test-FileVersion $exe "WreckScope.exe"
+Test-FileVersion $setup "setup.exe"
 if (Test-Path $installerBin) {
-	Check-FileVersion $installerBin "bin-installer.exe"
+	Test-FileVersion $installerBin "bin-installer.exe"
 }
 
-Check-AsciiContains $exe $Version "WreckScope.exe"
-Check-AsciiContains $setup $Version "setup.exe"
+Test-AsciiContains $exe $Version "WreckScope.exe"
+Test-AsciiContains $setup $Version "setup.exe"
 
 # Stale 0.1.0 must not be the only Windows resource version when shipping a newer release.
 if ($Version -ne '0.1.0') {
