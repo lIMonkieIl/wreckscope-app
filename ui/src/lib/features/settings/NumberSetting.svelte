@@ -22,37 +22,18 @@
 		maturity?: SettingMaturity;
 	} = $props();
 	const id = $props.id();
-	let inputEl: HTMLInputElement | undefined = $state();
-
-	function onRowClick(event: MouseEvent) {
-		const target = event.target as HTMLElement | null;
-		if (target?.closest('[data-setting-help]')) return;
-		if (target?.closest('[data-setting-control]')) return;
-		inputEl?.focus();
-		inputEl?.select();
-	}
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
-<div
-	class="-mx-2 min-w-0 cursor-pointer rounded-base px-2 py-1 transition-colors hover:bg-surface-300-700"
-	onclick={onRowClick}
->
+<label class="-mx-2 block min-w-0 cursor-pointer rounded-base px-2 py-1 transition-colors hover:bg-surface-300-700">
 	<div class="mb-1 flex min-h-6 items-center gap-1.5">
 		<span class="text-sm leading-none font-semibold">{label}</span>
-		<span
-			data-setting-help
-			class="relative z-10 inline-flex"
-			onclick={(event) => event.stopPropagation()}
-			onpointerdown={(event) => event.stopPropagation()}
-		>
+		<span data-setting-help class="relative z-10 inline-flex">
 			<FieldHelp {label} text={help} />
 		</span>
 		<SettingMaturityBadge {maturity} />
 	</div>
 	<div class="relative min-w-0" data-setting-control>
 		<input
-			bind:this={inputEl}
 			{id}
 			class="input w-full min-w-0 appearance-none pr-12 tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:m-0 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:m-0 [&::-webkit-outer-spin-button]:appearance-none"
 			type="number"
@@ -72,4 +53,4 @@
 		>
 	</div>
 	<p id={id + '-help'} class="sr-only">{help}</p>
-</div>
+</label>

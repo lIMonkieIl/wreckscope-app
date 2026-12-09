@@ -63,11 +63,6 @@
 	.msg.action:hover {
 		border-color: light-dark(var(--color-primary-500, #888), var(--color-primary-400, #aaa));
 	}
-	.msg strong {
-		font-size: 0.95rem;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-	}
 	.msg span {
 		font-size: 0.85rem;
 		opacity: 0.85;

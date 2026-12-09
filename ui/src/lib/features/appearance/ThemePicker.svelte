@@ -61,8 +61,8 @@
 	} = $props();
 
 	/** Local commit so close-restore doesn't snap to a stale prop. */
-	let localTheme = $state(theme);
-	$effect(() => {
+	let localTheme = $state('');
+	$effect.pre(() => {
 		localTheme = theme;
 	});
 

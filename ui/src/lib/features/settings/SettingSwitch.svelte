@@ -19,39 +19,16 @@
 		onChange?: (value: boolean) => void;
 	} = $props();
 	const id = $props.id();
-
-	function activate() {
-		if (disabled) return;
-		const next = !checked;
-		if (!onChange) {
-			checked = next;
-			return;
-		}
-		onChange(next);
-	}
-
-	function onRowClick(event: MouseEvent) {
-		const target = event.target as HTMLElement | null;
-		if (target?.closest('[data-setting-help]')) return;
-		activate();
-	}
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
-<div
+<label
 	class="-mx-2 flex min-h-10 items-center gap-2 rounded-base px-2 transition-colors hover:bg-surface-300-700 has-[:disabled]:opacity-60 {disabled
 		? 'cursor-not-allowed'
 		: 'cursor-pointer'}"
-	onclick={onRowClick}
 >
 	<span class="flex min-w-0 flex-1 items-center gap-1.5">
 		<span class="truncate text-sm leading-none font-semibold">{label}</span>
-		<span
-			data-setting-help
-			class="relative z-10 inline-flex"
-			onclick={(event) => event.stopPropagation()}
-			onpointerdown={(event) => event.stopPropagation()}
-		>
+		<span data-setting-help class="relative z-10 inline-flex">
 			<FieldHelp {label} text={description} />
 		</span>
 		<SettingMaturityBadge {maturity} />
@@ -86,4 +63,4 @@
 		></span>
 	</span>
 	<span id={id + '-help'} class="sr-only">{description}</span>
-</div>
+</label>

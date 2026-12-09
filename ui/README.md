@@ -18,5 +18,3 @@ pnpm --dir ui install
 pnpm --dir ui run check
 pnpm --dir ui run build
 ```
-
-Usual path: `wails dev` from the repo root.

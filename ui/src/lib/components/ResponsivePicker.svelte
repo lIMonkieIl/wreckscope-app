@@ -30,7 +30,6 @@
 	let selected = $derived(options.find((option) => option.value === value));
 	let desktopOpen = $state(false);
 	let mobileOpen = $state(false);
-	let rootEl: HTMLDivElement | undefined = $state();
 	/** Skip restore-on-close after a pick so the old value doesn't flash. */
 	let choseValue = false;
 
@@ -82,20 +81,6 @@
 			return;
 		}
 		endPreview();
-	}
-
-	function onRowClick(event: MouseEvent) {
-		const target = event.target as HTMLElement | null;
-		if (target?.closest('[data-setting-help]')) return;
-		if (target?.closest('[data-setting-control]')) return;
-		if (disabled) return;
-		if (typeof matchMedia === 'function' && matchMedia('(min-width: 640px)').matches) {
-			setDesktopOpen(true);
-			return;
-		}
-		rootEl
-			?.querySelector<HTMLButtonElement>('[data-setting-control="mobile"] button')
-			?.click();
 	}
 
 	onMount(() => {
@@ -164,12 +149,7 @@
 	</div>
 {/snippet}
 
-<!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
-<div
-	bind:this={rootEl}
-	class="-mx-2 min-w-0 cursor-pointer rounded-base px-2 py-1 transition-colors hover:bg-surface-300-700"
-	onclick={onRowClick}
->
+<div class="-mx-2 min-w-0 rounded-base px-2 py-1 transition-colors hover:bg-surface-300-700">
 	<span class="mb-1 flex items-center gap-1.5 text-sm leading-none font-semibold">
 		<span>{label}</span>
 		<SettingMaturityBadge {maturity} />

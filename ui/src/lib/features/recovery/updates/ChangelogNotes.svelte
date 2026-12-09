@@ -8,7 +8,6 @@
 {#if text}
 	<div
 		class="m-0 text-sm leading-[1.45] whitespace-pre-wrap [overflow-wrap:anywhere] text-surface-800-200"
-		tabindex="0"
 	>
 		{text}
 	</div>
