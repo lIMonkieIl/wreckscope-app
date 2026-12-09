@@ -16,5 +16,8 @@ src/
 ```powershell
 pnpm --dir ui install
 pnpm --dir ui run check
+pnpm --dir ui run spell
 pnpm --dir ui run build
 ```
+
+Spellcheck (`cspell`) covers the whole repo from root config — brand words live in `cspell-words.txt`.
