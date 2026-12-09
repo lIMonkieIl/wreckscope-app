@@ -1,418 +1,423 @@
 <script lang="ts">
-	import { Dialog } from '@skeletonlabs/skeleton-svelte';
-	import ThemePicker from '#lib/features/appearance/ThemePicker.svelte';
-	import ResponsiveDialogContent from '#lib/components/ResponsiveDialogContent.svelte';
-	import NumberSetting from '#lib/features/settings/NumberSetting.svelte';
-	import ResponsivePicker from '#lib/components/ResponsivePicker.svelte';
-	import SettingSwitch from '#lib/features/settings/SettingSwitch.svelte';
-	import SettingMaturityBadge from '#lib/components/SettingMaturityBadge.svelte';
-	import ControlIcon from '#lib/components/ControlIcon.svelte';
-	import UpdateHeaderControls, {
-		type UpdateHeaderPhase,
-	} from './updates/UpdateHeaderControls.svelte';
-	import type {
-		DashboardView,
-		DetectionSettings,
-		DisplayMode,
-		TelemetrySnapshot,
-	} from './telemetry';
+  import { Dialog } from "@skeletonlabs/skeleton-svelte";
+  import ThemePicker from "#lib/features/appearance/ThemePicker.svelte";
+  import ResponsiveDialogContent from "#lib/components/ResponsiveDialogContent.svelte";
+  import NumberSetting from "#lib/features/settings/NumberSetting.svelte";
+  import ResponsivePicker from "#lib/components/ResponsivePicker.svelte";
+  import SettingSwitch from "#lib/features/settings/SettingSwitch.svelte";
+  import SettingMaturityBadge from "#lib/components/SettingMaturityBadge.svelte";
+  import ControlIcon from "#lib/components/ControlIcon.svelte";
+  import UpdateHeaderControls, {
+    type UpdateHeaderPhase,
+  } from "./updates/UpdateHeaderControls.svelte";
+  import type {
+    DashboardView,
+    DetectionSettings,
+    DisplayMode,
+    TelemetrySnapshot,
+  } from "./telemetry";
 
-	let {
-		open,
-		onOpenChange,
-		title,
-		desktopBridge,
-		firstRunSetup,
-		settingsSecondary,
-		configHighlighted,
-		configBusy,
-		configPath,
-		configPathTone,
-		configPathSelected,
-		configLooksReady,
-		configShowConfigure,
-		configShowFind,
-		configHasBackup,
-		configNotice,
-		configNeedsAttention,
-		liveSettings,
-		defaults,
-		snapshotMode,
-		demoPending,
-		appearanceChanged,
-		dashboardChanged,
-		detectionChanged,
-		notice,
-		settingsUpdatePhase,
-		settingsVersionLabel,
-		updateLatest,
-		updateErrorTitle,
-		onCheckUpdates,
-		onDownloadUpdate,
-		onBrowseConfig,
-		onFindConfig,
-		onConfigureTelemetry,
-		onRestoreBackup,
-		onPatchSettings,
-		onResetAppearance,
-		onResetDashboard,
-		onResetDetection,
-		onToggleDemo,
-		configSectionEl = $bindable(),
-	}: {
-		open: boolean;
-		onOpenChange: (open: boolean) => void;
-		title: string;
-		desktopBridge: boolean;
-		firstRunSetup: boolean;
-		settingsSecondary: boolean;
-		configHighlighted: boolean;
-		configBusy: boolean;
-		configPath: string;
-		configPathTone: 'ok' | 'bad' | 'none';
-		configPathSelected: boolean;
-		configLooksReady: boolean;
-		configShowConfigure: boolean;
-		configShowFind: boolean;
-		configHasBackup: boolean;
-		configNotice: string;
-		configNeedsAttention: boolean;
-		liveSettings: DetectionSettings;
-		defaults: DetectionSettings;
-		snapshotMode: TelemetrySnapshot['mode'];
-		demoPending: boolean;
-		appearanceChanged: boolean;
-		dashboardChanged: boolean;
-		detectionChanged: boolean;
-		notice: string;
-		settingsUpdatePhase: UpdateHeaderPhase;
-		settingsVersionLabel: string;
-		updateLatest: string;
-		updateErrorTitle: string;
-		onCheckUpdates: () => void;
-		onDownloadUpdate: () => void;
-		onBrowseConfig: () => void;
-		onFindConfig: () => void;
-		onConfigureTelemetry: () => void;
-		onRestoreBackup: () => void;
-		onPatchSettings: (patch: Partial<DetectionSettings>) => void;
-		onResetAppearance: () => void;
-		onResetDashboard: () => void;
-		onResetDetection: () => void;
-		onToggleDemo: (enabled: boolean) => void;
-		configSectionEl?: HTMLElement | undefined;
-	} = $props();
+  let {
+    open,
+    onOpenChange,
+    title,
+    desktopBridge,
+    firstRunSetup,
+    settingsSecondary,
+    configHighlighted,
+    configBusy,
+    configPath,
+    configPathTone,
+    configPathSelected,
+    configLooksReady,
+    configShowConfigure,
+    configShowFind,
+    configHasBackup,
+    configNotice,
+    configNeedsAttention,
+    liveSettings,
+    defaults,
+    snapshotMode,
+    demoPending,
+    appearanceChanged,
+    dashboardChanged,
+    detectionChanged,
+    notice,
+    settingsUpdatePhase,
+    settingsVersionLabel,
+    updateLatest,
+    updateErrorTitle,
+    onCheckUpdates,
+    onDownloadUpdate,
+    onBrowseConfig,
+    onFindConfig,
+    onConfigureTelemetry,
+    onRestoreBackup,
+    onPatchSettings,
+    onResetAppearance,
+    onResetDashboard,
+    onResetDetection,
+    onToggleDemo,
+    configSectionEl = $bindable(),
+  }: {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    title: string;
+    desktopBridge: boolean;
+    firstRunSetup: boolean;
+    settingsSecondary: boolean;
+    configHighlighted: boolean;
+    configBusy: boolean;
+    configPath: string;
+    configPathTone: "ok" | "bad" | "none";
+    configPathSelected: boolean;
+    configLooksReady: boolean;
+    configShowConfigure: boolean;
+    configShowFind: boolean;
+    configHasBackup: boolean;
+    configNotice: string;
+    configNeedsAttention: boolean;
+    liveSettings: DetectionSettings;
+    defaults: DetectionSettings;
+    snapshotMode: TelemetrySnapshot["mode"];
+    demoPending: boolean;
+    appearanceChanged: boolean;
+    dashboardChanged: boolean;
+    detectionChanged: boolean;
+    notice: string;
+    settingsUpdatePhase: UpdateHeaderPhase;
+    settingsVersionLabel: string;
+    updateLatest: string;
+    updateErrorTitle: string;
+    onCheckUpdates: () => void;
+    onDownloadUpdate: () => void;
+    onBrowseConfig: () => void;
+    onFindConfig: () => void;
+    onConfigureTelemetry: () => void;
+    onRestoreBackup: () => void;
+    onPatchSettings: (patch: Partial<DetectionSettings>) => void;
+    onResetAppearance: () => void;
+    onResetDashboard: () => void;
+    onResetDetection: () => void;
+    onToggleDemo: (enabled: boolean) => void;
+    configSectionEl?: HTMLElement | undefined;
+  } = $props();
 
-	function normalizeView(value?: string): DashboardView {
-		return value === 'race' ? 'race' : 'recovery';
-	}
+  function normalizeView(value?: string): DashboardView {
+    return value === "race" ? "race" : "recovery";
+  }
 </script>
 
 <Dialog
-	preventScroll
-	closeOnInteractOutside
-	{open}
-	onOpenChange={({ open: next }) => onOpenChange(next)}
->
-	<Dialog.Trigger class="btn-icon preset-ghost" aria-label="Settings" title="Settings"
-		><ControlIcon name="settings" /></Dialog.Trigger
-	>
-	<ResponsiveDialogContent {title} width="sm:max-w-3xl lg:max-w-5xl xl:max-w-6xl">
-		{#snippet headerEnd()}
-			{#if desktopBridge}
-				<UpdateHeaderControls
-					phase={settingsUpdatePhase}
-					versionLabel={settingsVersionLabel}
-					latest={updateLatest}
-					errorTitle={updateErrorTitle}
-					onCheck={onCheckUpdates}
-					onDownload={onDownloadUpdate}
-				/>
-			{:else}
-				<p class="truncate text-xs text-surface-700-300" title={settingsVersionLabel}>
-					{settingsVersionLabel}
-				</p>
-			{/if}
-		{/snippet}
-		<div class="@container min-w-0 w-full">
-			{#if firstRunSetup}
-				<p class="mb-5 text-sm text-surface-700-300">
-					Connect Wreckfest 2 telemetry so the live feed can start. Find or choose the game’s
-					<code class="font-mono text-xs">config.json</code>, then Configure if needed.
-				</p>
-			{/if}
-			<div class="grid min-w-0 gap-6 @[48rem]:grid-cols-2 @[48rem]:gap-8">
-				<div class="min-w-0 space-y-6">
-					{#if desktopBridge}
-						<section
-							bind:this={configSectionEl}
-							class="config-section min-w-0 space-y-3 {configBusy ? 'opacity-60' : ''} {configHighlighted
-								? 'rounded-container p-3 shadow-[0_0_0_2px_var(--color-error-500)]'
-								: ''}"
-						>
-							<header
-								class="flex items-center gap-2 border-b border-surface-300-700/60 pb-1.5 text-sm font-semibold"
-							>
-								{firstRunSetup ? 'Connect telemetry' : 'Config'}
-							</header>
-							<div class="min-w-0" inert={configBusy || undefined}>
-								<span class="mb-1 flex items-center gap-1.5 text-sm font-semibold">
-									{firstRunSetup
-										? 'Wreckfest 2 telemetry config.json'
-										: 'Telemetry config file'}
-									{#if !firstRunSetup}
-										<SettingMaturityBadge maturity="new" />
-									{/if}
-									{#if configPathSelected}
-										<span
-											class="inline-flex size-5 items-center justify-center {configLooksReady
-												? 'text-success-700-300'
-												: 'text-error-700-300'}"
-											title={configLooksReady
-												? 'Configured correctly'
-												: 'Not configured correctly'}
-											aria-label={configLooksReady
-												? 'Configured correctly'
-												: 'Not configured correctly'}
-										>
-											<ControlIcon name={configLooksReady ? 'check' : 'close'} />
-										</span>
-									{/if}
-								</span>
-								<div class="flex min-w-0 flex-wrap items-center gap-2">
-									<input
-										class="input config-path-input min-h-10 min-w-0 flex-1 cursor-pointer font-mono text-xs {configPathTone ===
-										'ok'
-											? '!border-success-500 shadow-[0_0_0_1px_var(--color-success-500)]'
-											: configPathTone === 'bad' || (configNeedsAttention && !configPathSelected)
-												? '!border-error-500 shadow-[0_0_0_1px_var(--color-error-500)]'
-												: ''}"
-										type="text"
-										readonly
-										spellcheck="false"
-										value={configPath}
-										placeholder="Path to game config.json"
-										disabled={configBusy}
-										aria-invalid={configPathTone === 'bad' ||
-										(configNeedsAttention && !configPathSelected)
-											? 'true'
-											: undefined}
-										aria-label="Telemetry config file, click to choose"
-										title="Click to choose config file"
-										onclick={() => onBrowseConfig()}
-										onkeydown={(event) => {
-											if (event.key === 'Enter' || event.key === ' ') {
-												event.preventDefault();
-												onBrowseConfig();
-											}
-										}}
-									/>
-									{#if configShowConfigure}
-										<button
-											type="button"
-											class="btn preset-filled-primary-500 config-action-attention min-h-10 shrink-0 shadow-[0_0_0_2px_var(--color-primary-500)]"
-											disabled={configBusy}
-											onclick={onConfigureTelemetry}
-											>{configBusy ? 'Working…' : 'Configure'}</button
-										>
-									{/if}
-									{#if configShowFind}
-										<button
-											type="button"
-											class="btn-icon preset-filled-primary-500 config-action-attention shrink-0 shadow-[0_0_0_2px_var(--color-primary-500)]"
-											disabled={configBusy}
-											aria-label="Find Wreckfest 2 telemetry config"
-											title="Find Wreckfest 2 telemetry config"
-											onclick={() => onFindConfig()}
-										>
-											<ControlIcon name="find" />
-										</button>
-									{/if}
-									{#if configHasBackup}
-										<button
-											type="button"
-											class="btn-icon preset-tonal-error shrink-0"
-											disabled={configBusy}
-											aria-label="Restore config_backup.wreckscope.json"
-											title="Restore config_backup.wreckscope.json"
-											onclick={onRestoreBackup}
-										>
-											<ControlIcon name="reset" />
-										</button>
-									{/if}
-								</div>
-							</div>
-							{#if configNotice}
-								<p role="status" class="text-sm text-surface-700-300">{configNotice}</p>
-							{/if}
-						</section>
-					{/if}
+  preventScroll
+  closeOnInteractOutside
+  {open}
+  onOpenChange={({ open: next }) => onOpenChange(next)}>
+  <Dialog.Trigger
+    class="btn-icon preset-ghost"
+    aria-label="Settings"
+    title="Settings">
+    <ControlIcon name="settings" />
+  </Dialog.Trigger>
+  <ResponsiveDialogContent
+    {title}
+    width="sm:max-w-3xl lg:max-w-5xl xl:max-w-6xl">
+    {#snippet headerEnd()}
+      {#if desktopBridge}
+        <UpdateHeaderControls
+          phase={settingsUpdatePhase}
+          versionLabel={settingsVersionLabel}
+          latest={updateLatest}
+          errorTitle={updateErrorTitle}
+          onCheck={onCheckUpdates}
+          onDownload={onDownloadUpdate} />
+      {:else}
+        <p
+          class="truncate text-xs text-surface-700-300"
+          title={settingsVersionLabel}>
+          {settingsVersionLabel}
+        </p>
+      {/if}
+    {/snippet}
+    <div class="@container min-w-0 w-full">
+      {#if firstRunSetup}
+        <p class="mb-5 text-sm text-surface-700-300">
+          Connect Wreckfest 2 telemetry so the live feed can start. Find or
+          choose the game’s
+          <code class="font-mono text-xs">config.json</code>, then Configure if
+          needed.
+        </p>
+      {/if}
+      <div class="grid min-w-0 gap-6 @3xl:grid-cols-2 @3xl:gap-8">
+        <div class="min-w-0 space-y-6">
+          {#if desktopBridge}
+            <section
+              bind:this={configSectionEl}
+              class="config-section min-w-0 space-y-3 {configBusy
+                ? 'opacity-60'
+                : ''} {configHighlighted
+                ? 'rounded-container p-3 shadow-[0_0_0_2px_var(--color-error-500)]'
+                : ''}">
+              <header
+                class="flex items-center gap-2 border-b border-surface-300-700/60 pb-1.5 text-sm font-semibold">
+                {firstRunSetup ? "Connect telemetry" : "Config"}
+              </header>
+              <div class="min-w-0" inert={configBusy || undefined}>
+                <span
+                  class="mb-1 flex items-center gap-1.5 text-sm font-semibold">
+                  {firstRunSetup
+                    ? "Wreckfest 2 telemetry config.json"
+                    : "Telemetry config file"}
+                  {#if !firstRunSetup}
+                    <SettingMaturityBadge maturity="new" />
+                  {/if}
+                  {#if configPathSelected}
+                    <span
+                      class="inline-flex size-5 items-center justify-center {configLooksReady
+                        ? 'text-success-700-300'
+                        : 'text-error-700-300'}"
+                      title={configLooksReady
+                        ? "Configured correctly"
+                        : "Not configured correctly"}
+                      aria-label={configLooksReady
+                        ? "Configured correctly"
+                        : "Not configured correctly"}>
+                      <ControlIcon
+                        name={configLooksReady ? "check" : "close"} />
+                    </span>
+                  {/if}
+                </span>
+                <div class="flex min-w-0 flex-wrap items-center gap-2">
+                  <input
+                    class="input config-path-input min-h-10 min-w-0 flex-1 cursor-pointer font-mono text-xs {configPathTone ===
+                    'ok'
+                      ? 'border-success-500! shadow-[0_0_0_1px_var(--color-success-500)]'
+                      : configPathTone === 'bad' ||
+                          (configNeedsAttention && !configPathSelected)
+                        ? 'border-error-500! shadow-[0_0_0_1px_var(--color-error-500)]'
+                        : ''}"
+                    type="text"
+                    readonly
+                    spellcheck="false"
+                    value={configPath}
+                    placeholder="Path to game config.json"
+                    disabled={configBusy}
+                    aria-invalid={configPathTone === "bad" ||
+                    (configNeedsAttention && !configPathSelected)
+                      ? "true"
+                      : undefined}
+                    aria-label="Telemetry config file, click to choose"
+                    title="Click to choose config file"
+                    onclick={() => onBrowseConfig()}
+                    onkeydown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        onBrowseConfig();
+                      }
+                    }} />
+                  {#if configShowConfigure}
+                    <button
+                      type="button"
+                      class="btn preset-filled-primary-500 config-action-attention min-h-10 shrink-0 shadow-[0_0_0_2px_var(--color-primary-500)]"
+                      disabled={configBusy}
+                      onclick={onConfigureTelemetry}>
+                      {configBusy ? "Working…" : "Configure"}
+                    </button>
+                  {/if}
+                  {#if configShowFind}
+                    <button
+                      type="button"
+                      class="btn-icon preset-filled-primary-500 config-action-attention shrink-0 shadow-[0_0_0_2px_var(--color-primary-500)]"
+                      disabled={configBusy}
+                      aria-label="Find Wreckfest 2 telemetry config"
+                      title="Find Wreckfest 2 telemetry config"
+                      onclick={() => onFindConfig()}>
+                      <ControlIcon name="find" />
+                    </button>
+                  {/if}
+                  {#if configHasBackup}
+                    <button
+                      type="button"
+                      class="btn-icon preset-tonal-error shrink-0"
+                      disabled={configBusy}
+                      aria-label="Restore config_backup.wreckscope.json"
+                      title="Restore config_backup.wreckscope.json"
+                      onclick={onRestoreBackup}>
+                      <ControlIcon name="reset" />
+                    </button>
+                  {/if}
+                </div>
+              </div>
+              {#if configNotice}
+                <p role="status" class="text-sm text-surface-700-300">
+                  {configNotice}
+                </p>
+              {/if}
+            </section>
+          {/if}
 
-					<section class="min-w-0 space-y-3 {settingsSecondary ? 'opacity-55' : ''}">
-						<header
-							class="flex items-center gap-2 border-b border-surface-300-700/60 pb-1.5 text-sm font-semibold"
-						>
-							Appearance
-							{#if appearanceChanged}
-								<button
-									type="button"
-									class="btn-icon preset-ghost size-7"
-									aria-label="Restore default appearance"
-									title="Restore defaults"
-									onclick={onResetAppearance}
-								>
-									<ControlIcon name="reset" />
-								</button>
-							{/if}
-						</header>
-						<ThemePicker
-							theme={liveSettings.theme || defaults.theme}
-							mode={(liveSettings.mode || defaults.mode) as DisplayMode}
-							onTheme={(value) => onPatchSettings({ theme: value })}
-							onMode={(value) => onPatchSettings({ mode: value })}
-						/>
-					</section>
+          <section
+            class="min-w-0 space-y-3 {settingsSecondary ? 'opacity-55' : ''}">
+            <header
+              class="flex items-center gap-2 border-b border-surface-300-700/60 pb-1.5 text-sm font-semibold">
+              Appearance
+              {#if appearanceChanged}
+                <button
+                  type="button"
+                  class="btn-icon preset-ghost size-7"
+                  aria-label="Restore default appearance"
+                  title="Restore defaults"
+                  onclick={onResetAppearance}>
+                  <ControlIcon name="reset" />
+                </button>
+              {/if}
+            </header>
+            <ThemePicker
+              theme={liveSettings.theme || defaults.theme}
+              mode={(liveSettings.mode || defaults.mode) as DisplayMode}
+              onTheme={(value) => onPatchSettings({ theme: value })}
+              onMode={(value) => onPatchSettings({ mode: value })} />
+          </section>
 
-					<section class="min-w-0 space-y-3 {settingsSecondary ? 'opacity-55' : ''}">
-						<header
-							class="flex items-center gap-2 border-b border-surface-300-700/60 pb-1.5 text-sm font-semibold"
-						>
-							Dashboard
-							{#if dashboardChanged}
-								<button
-									type="button"
-									class="btn-icon preset-ghost size-7"
-									aria-label="Restore default dashboard settings"
-									title="Restore defaults"
-									onclick={onResetDashboard}
-								>
-									<ControlIcon name="reset" />
-								</button>
-							{/if}
-						</header>
-						<div class="grid gap-3 sm:grid-cols-2">
-							<ResponsivePicker
-								label="View"
-								bind:value={
-									() => normalizeView(liveSettings.view),
-									(v: DashboardView) => onPatchSettings({ view: v })
-								}
-								options={[
-									{ value: 'race', label: 'Race view' },
-									{ value: 'recovery', label: 'Recovery control' },
-								]}
-							/>
-							<ResponsivePicker
-								label="Display speed in"
-								bind:value={
-									() => liveSettings.speedUnit,
-									(v: DetectionSettings['speedUnit']) => onPatchSettings({ speedUnit: v })
-								}
-								options={[
-									{ value: 'km/h', label: 'Kilometres per hour', shortLabel: 'km/h' },
-									{ value: 'mph', label: 'Miles per hour', shortLabel: 'mph' },
-								]}
-							/>
-						</div>
-						<div class="space-y-1">
-							<SettingSwitch
-								label="Draw track outline"
-								maturity="testing"
-								description="Learned track outline on the map."
-								checked={!!liveSettings.drawTrackOutline}
-								onChange={(v) => onPatchSettings({ drawTrackOutline: v })}
-							/>
-							{#if import.meta.env.DEV}
-								<SettingSwitch
-									label="Demo mode"
-									maturity="dev"
-									description="Simulated cars. Live feed pauses while demo is on."
-									checked={snapshotMode === 'demo'}
-									onChange={onToggleDemo}
-									disabled={demoPending}
-								/>
-							{/if}
-						</div>
-					</section>
-				</div>
+          <section
+            class="min-w-0 space-y-3 {settingsSecondary ? 'opacity-55' : ''}">
+            <header
+              class="flex items-center gap-2 border-b border-surface-300-700/60 pb-1.5 text-sm font-semibold">
+              Dashboard
+              {#if dashboardChanged}
+                <button
+                  type="button"
+                  class="btn-icon preset-ghost size-7"
+                  aria-label="Restore default dashboard settings"
+                  title="Restore defaults"
+                  onclick={onResetDashboard}>
+                  <ControlIcon name="reset" />
+                </button>
+              {/if}
+            </header>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <ResponsivePicker
+                label="View"
+                bind:value={
+                  () => normalizeView(liveSettings.view),
+                  (v: DashboardView) => onPatchSettings({ view: v })
+                }
+                options={[
+                  { value: "race", label: "Race view" },
+                  { value: "recovery", label: "Recovery control" },
+                ]} />
+              <ResponsivePicker
+                label="Display speed in"
+                bind:value={
+                  () => liveSettings.speedUnit,
+                  (v: DetectionSettings["speedUnit"]) =>
+                    onPatchSettings({ speedUnit: v })
+                }
+                options={[
+                  {
+                    value: "km/h",
+                    label: "Kilometres per hour",
+                    shortLabel: "km/h",
+                  },
+                  { value: "mph", label: "Miles per hour", shortLabel: "mph" },
+                ]} />
+            </div>
+            <div class="space-y-1">
+              <SettingSwitch
+                label="Draw track outline"
+                maturity="testing"
+                description="Learned track outline on the map."
+                checked={!!liveSettings.drawTrackOutline}
+                onChange={(v) => onPatchSettings({ drawTrackOutline: v })} />
+              {#if import.meta.env.DEV}
+                <SettingSwitch
+                  label="Demo mode"
+                  maturity="dev"
+                  description="Simulated cars. Live feed pauses while demo is on."
+                  checked={snapshotMode === "demo"}
+                  onChange={onToggleDemo}
+                  disabled={demoPending} />
+              {/if}
+            </div>
+          </section>
+        </div>
 
-				<div class="min-w-0 space-y-6">
-					<section class="@container min-w-0 space-y-3 {settingsSecondary ? 'opacity-55' : ''}">
-						<header
-							class="flex items-center gap-2 border-b border-surface-300-700/60 pb-1.5 text-sm font-semibold"
-						>
-							Alerts &amp; detection
-							{#if detectionChanged}
-								<button
-									type="button"
-									class="btn-icon preset-ghost size-7"
-									aria-label="Restore default detection settings"
-									title="Restore defaults"
-									onclick={onResetDetection}
-								>
-									<ControlIcon name="reset" />
-								</button>
-							{/if}
-						</header>
-						<div class="grid grid-cols-1 gap-3 @[36rem]:grid-cols-3">
-							<NumberSetting
-								label="Caution after"
-								unit="sec"
-								min={0.5}
-								max={60}
-								bind:value={
-									() => liveSettings.cautionSeconds,
-									(v: number) => onPatchSettings({ cautionSeconds: v })
-								}
-								help="Seconds before a possible stuck caution."
-							/>
-							<NumberSetting
-								label="Recovery alert after"
-								unit="sec"
-								min={(liveSettings.cautionSeconds ?? 0.5) + 0.5}
-								max={180}
-								bind:value={
-									() => liveSettings.alertSeconds,
-									(v: number) => onPatchSettings({ alertSeconds: v })
-								}
-								invalid={liveSettings.alertSeconds < liveSettings.cautionSeconds + 0.5}
-								help="At least 0.5s above caution."
-							/>
-							<NumberSetting
-								label="Slow below"
-								unit="km/h"
-								min={0.5}
-								max={20}
-								bind:value={
-									() => liveSettings.speedThreshold,
-									(v: number) => onPatchSettings({ speedThreshold: v })
-								}
-								help="Below this counts as slow/stopped."
-							/>
-						</div>
-						{#if liveSettings.alertSeconds < liveSettings.cautionSeconds + 0.5}
-							<p role="alert" class="text-xs text-error-700-300">
-								Recovery delay must be at least 0.5s above caution.
-							</p>
-						{/if}
-						<div class="space-y-1">
-							<SettingSwitch
-								label="Mute alert sound"
-								description="Mute on every connected dashboard."
-								checked={!!liveSettings.muteAlertSound}
-								onChange={(v) => onPatchSettings({ muteAlertSound: v })}
-							/>
-							<SettingSwitch
-								label="Hide AI drivers"
-								description="Hide bots from map, standings, and alerts."
-								checked={!!liveSettings.hideBots}
-								onChange={(v) => onPatchSettings({ hideBots: v })}
-							/>
-						</div>
-					</section>
-				</div>
-			</div>
-		</div>
-		{#if notice}<p role="alert" class="mt-4 text-sm text-error-700-300">{notice}</p>{/if}
-	</ResponsiveDialogContent>
+        <div class="min-w-0 space-y-6">
+          <section
+            class="@container min-w-0 space-y-3 {settingsSecondary
+              ? 'opacity-55'
+              : ''}">
+            <header
+              class="flex items-center gap-2 border-b border-surface-300-700/60 pb-1.5 text-sm font-semibold">
+              Alerts &amp; detection
+              {#if detectionChanged}
+                <button
+                  type="button"
+                  class="btn-icon preset-ghost size-7"
+                  aria-label="Restore default detection settings"
+                  title="Restore defaults"
+                  onclick={onResetDetection}>
+                  <ControlIcon name="reset" />
+                </button>
+              {/if}
+            </header>
+            <div class="grid grid-cols-1 gap-3 @xl:grid-cols-3">
+              <NumberSetting
+                label="Caution after"
+                unit="sec"
+                min={0.5}
+                max={60}
+                bind:value={
+                  () => liveSettings.cautionSeconds,
+                  (v: number) => onPatchSettings({ cautionSeconds: v })
+                }
+                help="Seconds before a possible stuck caution." />
+              <NumberSetting
+                label="Recovery alert after"
+                unit="sec"
+                min={(liveSettings.cautionSeconds ?? 0.5) + 0.5}
+                max={180}
+                bind:value={
+                  () => liveSettings.alertSeconds,
+                  (v: number) => onPatchSettings({ alertSeconds: v })
+                }
+                invalid={liveSettings.alertSeconds <
+                  liveSettings.cautionSeconds + 0.5}
+                help="At least 0.5s above caution." />
+              <NumberSetting
+                label="Slow below"
+                unit="km/h"
+                min={0.5}
+                max={20}
+                bind:value={
+                  () => liveSettings.speedThreshold,
+                  (v: number) => onPatchSettings({ speedThreshold: v })
+                }
+                help="Below this counts as slow/stopped." />
+            </div>
+            {#if liveSettings.alertSeconds < liveSettings.cautionSeconds + 0.5}
+              <p role="alert" class="text-xs text-error-700-300">
+                Recovery delay must be at least 0.5s above caution.
+              </p>
+            {/if}
+            <div class="space-y-1">
+              <SettingSwitch
+                label="Mute alert sound"
+                description="Mute on every connected dashboard."
+                checked={!!liveSettings.muteAlertSound}
+                onChange={(v) => onPatchSettings({ muteAlertSound: v })} />
+              <SettingSwitch
+                label="Hide AI drivers"
+                description="Hide bots from map, standings, and alerts."
+                checked={!!liveSettings.hideBots}
+                onChange={(v) => onPatchSettings({ hideBots: v })} />
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+    {#if notice}<p role="alert" class="mt-4 text-sm text-error-700-300">
+        {notice}
+      </p>{/if}
+  </ResponsiveDialogContent>
 </Dialog>
