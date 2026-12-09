@@ -28,26 +28,26 @@
 		onUpdateStatus,
 		releaseNotes,
 		type UpdateStatus,
-	} from './updates.ts';
-	import UpdateAvailableBanner from './UpdateAvailableBanner.svelte';
-	import UpdateDownloadSheet from './UpdateDownloadSheet.svelte';
-	import WhatsNewSheet from './WhatsNewSheet.svelte';
-	import { dismissUpdateVersion, dismissedUpdateVersion } from './updateBannerDismiss.ts';
-	import { markWhatsNewSeen, seenWhatsNewVersion } from './whatsNewDismiss.ts';
+	} from './updates/updates.ts';
+	import UpdateAvailableBanner from './updates/UpdateAvailableBanner.svelte';
+	import UpdateDownloadSheet from './updates/UpdateDownloadSheet.svelte';
+	import WhatsNewSheet from './updates/WhatsNewSheet.svelte';
+	import { dismissUpdateVersion, dismissedUpdateVersion } from './updates/updateBannerDismiss.ts';
+	import { markWhatsNewSeen, seenWhatsNewVersion } from './updates/whatsNewDismiss.ts';
 	import { Dialog, QrCode } from '@skeletonlabs/skeleton-svelte';
 	import { setCommittedDocumentTheme } from '#lib/features/appearance/themeHover.ts';
-	import carPreviewIDs from './carPreviewIDs.json';
-	import trackPreviews from './trackPreviewManifest.json';
+	import carPreviewIDs from './map/carPreviewIDs.json';
+	import trackPreviews from './map/trackPreviewManifest.json';
 	import DashSmoke from '#lib/components/DashSmoke.svelte';
 	import BrandMark from '#lib/components/BrandMark.svelte';
 	import BrandWordmark from '#lib/components/BrandWordmark.svelte';
 	import TitleBar from '#lib/components/TitleBar.svelte';
 	import ResponsiveDialogContent from '#lib/components/ResponsiveDialogContent.svelte';
 	import ControlIcon from '#lib/components/ControlIcon.svelte';
-	import { mountRescueMap } from './rescue-map';
-	import type { UpdateHeaderPhase } from './UpdateHeaderControls.svelte';
+	import { mountRescueMap } from './map/rescue-map';
+	import type { UpdateHeaderPhase } from './updates/UpdateHeaderControls.svelte';
 	import SettingsDialog from './SettingsDialog.svelte';
-	import TrackMapPanel from './TrackMapPanel.svelte';
+	import TrackMapPanel from './map/TrackMapPanel.svelte';
 	import DashboardAside from './DashboardAside.svelte';
 	import RaceViewPanels from './RaceViewPanels.svelte';
 	import { clock } from './timingDisplay';

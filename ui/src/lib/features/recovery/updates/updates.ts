@@ -1,4 +1,4 @@
-import { hasDesktopBridge, whenDesktopRuntimeReady } from './desktopBridge.ts';
+import { hasDesktopBridge, whenDesktopRuntimeReady } from '../desktopBridge.ts';
 
 export type UpdateStatus = {
 	current: string;
@@ -29,7 +29,7 @@ async function loadApp() {
 	if (!(await whenDesktopRuntimeReady())) {
 		throw new Error('desktop bridge unavailable');
 	}
-	return import('../../../../bindings/wreckscope/internal/app/app.js');
+	return import('../../../../../bindings/wreckscope/internal/app/app.js');
 }
 
 /** Baked app version — desktop bindings, or LAN `/api/version` on phone. */
@@ -83,7 +83,7 @@ export function onUpdateStatus(handler: (status: UpdateStatus) => void) {
 		try {
 			if (!(await whenDesktopRuntimeReady()) || cancelled) return;
 			const { Events } = await import('@wailsio/runtime');
-			const { UpdateStatus, UpdateAvailable } = await import('../../../../bindings/events/index.js');
+			const { UpdateStatus, UpdateAvailable } = await import('../../../../../bindings/events/index.js');
 			if (cancelled) return;
 			const onEvent = (event: { data?: unknown }) => {
 				handler(asStatus(event.data as Record<string, unknown>));
@@ -112,7 +112,7 @@ export function onUpdateChecking(handler: (checking: boolean) => void) {
 		try {
 			if (!(await whenDesktopRuntimeReady()) || cancelled) return;
 			const { Events } = await import('@wailsio/runtime');
-			const { UpdateChecking } = await import('../../../../bindings/events/index.js');
+			const { UpdateChecking } = await import('../../../../../bindings/events/index.js');
 			if (cancelled) return;
 			unsubscribe = Events.On(UpdateChecking, (event: { data?: unknown }) => {
 				const raw = Array.isArray(event.data) ? event.data[0] : event.data;

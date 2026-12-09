@@ -8,7 +8,7 @@ src/
   lib/
     components/     # brand, TitleBar, dialogs, picker, field help, maturity
     features/
-      recovery/     # orchestrator + shells (settings/map/aside/race), map, client
+      recovery/     # orchestrator + shells; updates/ + map/ subfolders
       appearance/   # themes + ThemePicker
       settings/     # NumberSetting, SettingSwitch
 ```

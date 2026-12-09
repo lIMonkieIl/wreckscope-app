@@ -9,7 +9,7 @@
 	import ControlIcon from '#lib/components/ControlIcon.svelte';
 	import UpdateHeaderControls, {
 		type UpdateHeaderPhase,
-	} from './UpdateHeaderControls.svelte';
+	} from './updates/UpdateHeaderControls.svelte';
 	import type {
 		DashboardView,
 		DetectionSettings,

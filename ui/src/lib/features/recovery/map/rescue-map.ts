@@ -1,6 +1,6 @@
 import { trackOutline } from './track-outline';
-import { displaySpeed } from './speed';
-import type { RecoveryCar, SpeedUnit, TelemetrySnapshot } from './telemetry';
+import { displaySpeed } from '../speed';
+import type { RecoveryCar, SpeedUnit, TelemetrySnapshot } from '../telemetry';
 
 type Point = { x: number; y?: number; z: number };
 type ScreenPoint = { x: number; y: number };

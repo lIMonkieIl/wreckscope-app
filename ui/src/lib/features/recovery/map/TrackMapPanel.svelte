@@ -1,7 +1,7 @@
 <script lang="ts">
 	import ControlIcon from '#lib/components/ControlIcon.svelte';
-	import Incident from './Incident.svelte';
-	import type { RecoveryCar, SpeedUnit } from './telemetry';
+	import Incident from '../Incident.svelte';
+	import type { RecoveryCar, SpeedUnit } from '../telemetry';
 
 	let {
 		raceView,
