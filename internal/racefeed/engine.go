@@ -33,6 +33,8 @@ type Snapshot struct {
 	AlwaysMedics  []AlwaysMedic     `json:"alwaysMedics,omitempty"` // built-in names (not in settings)
 	Visibility    *byte             `json:"participantVisibility,omitempty"`
 	Message       string            `json:"message"`
+	// TrackLearn: persistent auto-learn outline (WR-73); filled by App before marshal.
+	TrackLearn *TrackLearn `json:"trackLearn,omitempty"`
 }
 type Engine struct {
 	raceDetails   *RaceDetails
@@ -355,6 +357,68 @@ func (e *Engine) SetMode(m string) {
 	e.localName = ""
 	// Medics persist across live/demo for the app run; remapped by name when participants return.
 }
+// CarsForTrackLearn returns every recently updated competitor (bots included).
+// HideBots and LocalSlot must never gate track auto-learn.
+func (e *Engine) CarsForTrackLearn() []Car {
+	e.mu.Lock()
+	now := e.clock()
+	racing := e.mode == "demo" || (e.racing && now.Sub(e.clockAt) <= 750*time.Millisecond)
+	e.mu.Unlock()
+	return e.detector.EvaluateAllCompetitors(now, racing)
+}
+
+// BoardForTrackLearn returns per-slot telemetry for learn (no HideBots filter).
+func (e *Engine) BoardForTrackLearn() map[int]LearnBoard {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := e.clock()
+	out := make(map[int]LearnBoard, 36)
+	for slot, row := range e.standings {
+		boardFresh := !row.boardAt.IsZero() && now.Sub(row.boardAt) <= 2*time.Second
+		timingFresh := !row.timingAt.IsZero() && now.Sub(row.timingAt) <= 2*time.Second
+		if !boardFresh && !timingFresh {
+			continue
+		}
+		b := LearnBoard{Status: row.Status, Health: row.Health}
+		if row.BoardStats != nil {
+			b.TrackStatus = row.TrackStatus
+			b.HasTrackStatus = true
+		}
+		if row.Progress != nil {
+			b.Progress = *row.Progress
+			b.HasProgress = true
+		}
+		out[slot] = b
+	}
+	return out
+}
+
+// LearnBoard is the telemetry subset track learn needs (all competitors).
+type LearnBoard struct {
+	Status         int
+	Health         int
+	TrackStatus    byte
+	HasTrackStatus bool
+	Progress       float64
+	HasProgress    bool
+}
+
+// ParticipantRacing reports whether a participant should contribute track samples.
+// Racing (2) always; unset (0) allowed while the session is racing (board lag);
+// lobby (1) and finished/DNF (≥3) never.
+func ParticipantRacing(status int, sessionRacing bool) bool {
+	switch {
+	case status == 2:
+		return true
+	case status >= 3, status == 1:
+		return false
+	case status == 0:
+		return sessionRacing
+	default:
+		return false
+	}
+}
+
 func (e *Engine) Snapshot() Snapshot {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -435,6 +499,12 @@ func (e *Engine) DemoTick(t float64) {
 			e.UpdateOrientation(i, 0, 0, 0, 1)
 		}
 		e.UpdateInfo(i, []string{"Recovery Driver", "SmashKing", "RoadRunner", "BangerBoy", "LostWheel", "Redline", "KartMan", "Bishop", "Sideways", "TowNeeded", "Wrecker", "CrashTest", "HillClimber"}[i], fmt.Sprintf("car%02d", i+1), "", false)
+		// Lap progress so track-learn demo uses the same progress-binned path as live.
+		prog := math.Mod(phase/(2*math.Pi), 1)
+		if prog < 0 {
+			prog = 0
+		}
+		e.UpdateTimingRow(i, ParticipantTiming{LapProgress: prog})
 		e.UpdateBoard(i, 2, i+1, int(t/40)+1, 90, -1, nil)
 	}
 }

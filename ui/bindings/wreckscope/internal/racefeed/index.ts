@@ -22,5 +22,8 @@ export type {
     PlayerTelemetry,
     RaceDetails,
     Snapshot,
-    Standing
+    Standing,
+    TrackLearn,
+    TrackLearnPoint,
+    TrackLearnRibbon
 } from "./models.js";

@@ -290,6 +290,11 @@ export interface Snapshot {
     "alwaysMedics"?: AlwaysMedic[] | null;
     "participantVisibility"?: number | null;
     "message": string;
+
+    /**
+     * TrackLearn: persistent auto-learn outline (WR-73); filled by App before marshal.
+     */
+    "trackLearn"?: TrackLearn | null;
 }
 
 export interface Standing {
@@ -323,4 +328,39 @@ export interface Standing {
     "current"?: number | null;
     "last"?: number | null;
     "best"?: number | null;
+}
+
+/**
+ * TrackLearn is durable footprint metadata (+ ribbon paths when revision pushes).
+ */
+export interface TrackLearn {
+    "trackId"?: string;
+    "trackName"?: string;
+    "revision": number;
+    "binCount": number;
+    "sessionCount"?: number;
+    "dataDirBytes": number;
+    "ribbons"?: TrackLearnRibbon[] | null;
+}
+
+/**
+ * TrackLearnPoint is a world-space centerline vertex.
+ */
+export interface TrackLearnPoint {
+    "x": number;
+    "y": number;
+    "z": number;
+}
+
+/**
+ * TrackLearnRibbon is a solid centerline ribbon (open grow-as-driven, or closed at S/F).
+ */
+export interface TrackLearnRibbon {
+    "points": TrackLearnPoint[] | null;
+    "closed"?: boolean;
+
+    /**
+     * world units, full width
+     */
+    "width": number;
 }

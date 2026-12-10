@@ -1,70 +1,99 @@
-type Sample = { x: number; y?: number; z: number };
-type Edge = { from: Sample; to: Sample; used: boolean };
+type Pt = { x: number; z: number };
+type WorldPt = { x: number; y?: number; z: number };
 
-export function trackOutline(
-	cells: ReadonlyMap<string, Sample>,
-	cellSize: number,
-	projectDepth: (point: Sample) => number,
-): string {
-	const edges: Edge[] = [];
-	const outgoing = new Map<string, Edge[]>();
-	const key = (point: Sample) => point.x + ',' + point.z;
-	function add(from: Sample, to: Sample) {
-		const edge = { from, to, used: false };
-		edges.push(edge);
-		const list = outgoing.get(key(from)) ?? [];
-		list.push(edge);
-		outgoing.set(key(from), list);
+function densifyOpen(points: Pt[]): Pt[] {
+	if (points.length < 2) return points;
+	const out: Pt[] = [];
+	for (let i = 0; i < points.length - 1; i++) {
+		const a = points[i];
+		const b = points[i + 1];
+		out.push(a, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 });
 	}
-	for (const { x, y, z } of cells.values()) {
-		const a = { x, y, z },
-			b = { x: x + 1, y, z };
-		const c = { x: x + 1, y, z: z + 1 },
-			d = { x, y, z: z + 1 };
-		if (!cells.has(x + ',' + (z - 1))) add(a, b);
-		if (!cells.has(x + 1 + ',' + z)) add(b, c);
-		if (!cells.has(x + ',' + (z + 1))) add(c, d);
-		if (!cells.has(x - 1 + ',' + z)) add(d, a);
+	out.push(points[points.length - 1]);
+	return out;
+}
+
+function densifyClosed(points: Pt[]): Pt[] {
+	if (points.length < 3) return points;
+	const out: Pt[] = [];
+	for (let i = 0; i < points.length; i++) {
+		const a = points[i];
+		const b = points[(i + 1) % points.length];
+		out.push(a, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 });
 	}
-	const paths: string[] = [];
-	for (const first of edges) {
-		if (first.used) continue;
-		const loop: Sample[] = [];
-		let edge: Edge | undefined = first;
-		while (edge && !edge.used) {
-			edge.used = true;
-			loop.push(edge.from);
-			const dx: number = edge.to.x - edge.from.x,
-				dz: number = edge.to.z - edge.from.z;
-			const choices: Edge[] = (outgoing.get(key(edge.to)) ?? []).filter(
-				(candidate) => !candidate.used,
+	return out;
+}
+
+/** Chaikin on an open polyline (keeps endpoints). */
+function chaikinOpen(points: Pt[], rounds = 3): Pt[] {
+	let pts = points;
+	for (let r = 0; r < rounds; r++) {
+		if (pts.length < 3) return pts;
+		const next: Pt[] = [pts[0]];
+		for (let i = 0; i < pts.length - 1; i++) {
+			const a = pts[i];
+			const b = pts[i + 1];
+			next.push(
+				{ x: 0.75 * a.x + 0.25 * b.x, z: 0.75 * a.z + 0.25 * b.z },
+				{ x: 0.25 * a.x + 0.75 * b.x, z: 0.25 * a.z + 0.75 * b.z },
 			);
-			// Prefer right turn at diagonal joins so loops stay separate.
-			edge =
-				choices.find(
-					(candidate) =>
-						candidate.to.x - candidate.from.x === -dz && candidate.to.z - candidate.from.z === dx,
-				) ?? choices[0];
 		}
-		if (loop.length < 4) continue;
-		const points = loop.map((point) => ({
-			x: point.x * cellSize,
-			z: projectDepth({ x: point.x * cellSize, y: point.y, z: point.z * cellSize }),
-		}));
-		const middle = (a: { x: number; z: number }, b: { x: number; z: number }) =>
-			((a.x + b.x) / 2).toFixed(2) + ',' + ((a.z + b.z) / 2).toFixed(2);
-		let path = 'M' + middle(points.at(-1)!, points[0]);
-		for (let i = 0; i < points.length; i++) {
-			const point = points[i];
-			path +=
-				'Q' +
-				point.x.toFixed(2) +
-				',' +
-				point.z.toFixed(2) +
-				' ' +
-				middle(point, points[(i + 1) % points.length]);
-		}
-		paths.push(path + 'Z');
+		next.push(pts[pts.length - 1]);
+		pts = next;
 	}
-	return paths.join('');
+	return pts;
+}
+
+/** Chaikin on a closed ring. */
+function chaikinClosed(points: Pt[], rounds = 3): Pt[] {
+	let pts = points;
+	for (let r = 0; r < rounds; r++) {
+		if (pts.length < 3) return pts;
+		const next: Pt[] = [];
+		const n = pts.length;
+		for (let i = 0; i < n; i++) {
+			const a = pts[i];
+			const b = pts[(i + 1) % n];
+			next.push(
+				{ x: 0.75 * a.x + 0.25 * b.x, z: 0.75 * a.z + 0.25 * b.z },
+				{ x: 0.25 * a.x + 0.75 * b.x, z: 0.25 * a.z + 0.75 * b.z },
+			);
+		}
+		pts = next;
+	}
+	return pts;
+}
+
+function toPts(ring: ReadonlyArray<WorldPt>, projectDepth: (p: WorldPt) => number): Pt[] {
+	return ring.map((p) => ({ x: p.x, z: projectDepth(p) }));
+}
+
+function linePath(pts: Pt[], closed: boolean): string {
+	if (pts.length < 2) return '';
+	let d = 'M' + pts[0].x.toFixed(2) + ',' + pts[0].z.toFixed(2);
+	for (let i = 1; i < pts.length; i++) {
+		d += 'L' + pts[i].x.toFixed(2) + ',' + pts[i].z.toFixed(2);
+	}
+	if (closed) d += 'Z';
+	return d;
+}
+
+/** Smooth centerline → SVG path for a solid round-join stroke ribbon. */
+export function ribbonCenterlinePath(
+	points: ReadonlyArray<WorldPt>,
+	projectDepth: (point: WorldPt) => number,
+	closed = false,
+): string {
+	if (points.length < 2) return '';
+	let pts = toPts(points, projectDepth);
+	// Drop duplicate close point before closed Chaikin (stitch already appended).
+	if (closed && pts.length > 2) {
+		const a = pts[0];
+		const b = pts[pts.length - 1];
+		if (Math.hypot(a.x - b.x, a.z - b.z) < 0.05) pts = pts.slice(0, -1);
+		pts = chaikinClosed(densifyClosed(pts), 3);
+	} else {
+		pts = chaikinOpen(densifyOpen(pts), 3);
+	}
+	return linePath(pts, closed);
 }

@@ -5,6 +5,7 @@
 	import ResponsivePicker from '#lib/components/ResponsivePicker.svelte';
 	import SettingSwitch from '#lib/features/settings/SettingSwitch.svelte';
 	import ControlIcon from '#lib/components/ControlIcon.svelte';
+	import SettingMaturityBadge from '#lib/components/SettingMaturityBadge.svelte';
 	import {
 		overlayBackdropMotion,
 		overlayDrawerMotion,
@@ -60,6 +61,7 @@
 		onResetDashboard,
 		onResetDetection,
 		onToggleDemo,
+		dataDirBytes = 0,
 		configSectionEl = $bindable(),
 	}: {
 		open: boolean;
@@ -102,6 +104,8 @@
 		onResetDashboard: () => void;
 		onResetDetection: () => void;
 		onToggleDemo: (enabled: boolean) => void;
+		/** Full %AppData%\WreckScope\ on-disk size (settings, caches, db, …). */
+		dataDirBytes?: number;
 		configSectionEl?: HTMLElement | undefined;
 	} = $props();
 
@@ -112,9 +116,17 @@
 	/** New/Testing only (never Dev). Config is no longer marked New. */
 	const tryFeatureCount = $derived.by(() => {
 		let n = 1; // Draw track outline — Testing
+		n += 1; // Track colour — New
 		if (desktopBridge) n += 1; // Hide to tray — New
 		return n;
 	});
+
+	function formatDataDirBytes(n: number): string {
+		if (!Number.isFinite(n) || n <= 0) return '0 B';
+		if (n < 1024) return `${Math.round(n)} B`;
+		if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+		return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+	}
 
 	function normalizeView(value?: string): DashboardView {
 		return value === 'race' ? 'race' : 'recovery';
@@ -429,10 +441,33 @@
 										<SettingSwitch
 											label="Draw track outline"
 											maturity="testing"
-											description="Learned track outline on the map."
+											description="Learned track outline from telemetry, saved per track."
 											checked={!!liveSettings.drawTrackOutline}
 											onChange={(v) => onPatchSettings({ drawTrackOutline: v })}
 										/>
+										<div
+											class="-mx-2 flex min-h-10 items-center gap-2 rounded-base px-2 transition-colors hover:bg-surface-300-700"
+										>
+											<div class="flex min-w-0 flex-1 items-center gap-1.5">
+												<span class="truncate text-sm leading-none font-semibold"
+													>Track outline colour</span
+												>
+												<SettingMaturityBadge maturity="new" />
+											</div>
+											<input
+												class="h-8 w-10 cursor-pointer rounded-base border border-surface-300-700 bg-transparent p-0.5"
+												type="color"
+												aria-label="Track outline colour"
+												title="Track outline colour"
+												value={liveSettings.trackColour?.match(/^#[0-9a-fA-F]{6}$/)
+													? liveSettings.trackColour
+													: '#9aa8b0'}
+												oninput={(event) =>
+													onPatchSettings({
+														trackColour: event.currentTarget.value,
+													})}
+											/>
+										</div>
 										{#if desktopBridge}
 											<SettingSwitch
 												label="Hide to tray with Device view"
@@ -453,6 +488,11 @@
 											/>
 										{/if}
 									</div>
+									<p class="text-xs text-surface-700-300" title="%AppData%\WreckScope\ (settings, caches, wreckscope.db, …)">
+										WreckScope data
+										<span class="font-mono">{formatDataDirBytes(dataDirBytes)}</span>
+										on disk
+									</p>
 								</section>
 							</div>
 

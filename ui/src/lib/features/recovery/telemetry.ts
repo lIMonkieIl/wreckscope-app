@@ -27,6 +27,8 @@ export interface DetectionSettings {
 	speedUnit: SpeedUnit;
 	muteAlertSound: boolean;
 	drawTrackOutline: boolean;
+	/** Learned outline stroke colour (empty = map label token). */
+	trackColour?: string;
 	theme: string;
 	mode: DisplayMode;
 	/** race | recovery (PC + LAN). */
@@ -181,6 +183,30 @@ export interface PlayerTelemetry {
 	inputExtended: { flags: number; ffbForce: number };
 }
 
+/** Persistent track auto-learn (WR-73); solid centerline ribbons when revision pushes. */
+export interface TrackLearnPoint {
+	x: number;
+	y: number;
+	z: number;
+}
+
+export interface TrackLearnRibbon {
+	points: TrackLearnPoint[];
+	closed?: boolean;
+	width: number; // world units, full width
+}
+
+export interface TrackLearn {
+	trackId?: string;
+	trackName?: string;
+	revision: number;
+	binCount: number;
+	sessionCount?: number;
+	dataDirBytes: number;
+	/** Solid centerline ribbons (grow-as-driven; close only when lap nearly complete). */
+	ribbons?: TrackLearnRibbon[];
+}
+
 export interface TelemetrySnapshot {
 	mode: 'live' | 'demo';
 	connection: 'waiting' | 'live' | 'stale' | 'demo' | 'offline';
@@ -198,6 +224,7 @@ export interface TelemetrySnapshot {
 	player?: PlayerTelemetry;
 	participantVisibility?: number;
 	message?: string;
+	trackLearn?: TrackLearn;
 }
 
 export interface PhoneAccess {

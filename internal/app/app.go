@@ -16,6 +16,7 @@ import (
 	"wreckscope/internal/settings"
 	"wreckscope/internal/setup"
 	"wreckscope/internal/update"
+	"wreckscope/internal/wreckdb"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/services/dock"
@@ -74,6 +75,9 @@ type App struct {
 	dock        *dock.DockService
 	badgeMu     sync.Mutex
 	urgentCount int
+
+	// Persistent track auto-learn (WR-73) → %AppData%\WreckScope\wreckscope.db
+	trackLearn *wreckdb.Learner
 }
 
 func New(assets embed.FS) *App {
@@ -126,6 +130,7 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 	if err := update.ClearStaged(); err != nil {
 		log.Printf("Clear staged updates: %v", err)
 	}
+	a.openTrackLearn()
 
 	a.lan = a.engine.Settings().LanEnabled
 
@@ -176,6 +181,12 @@ func (a *App) ServiceShutdown() error {
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
+	}
+	if a.trackLearn != nil {
+		if err := a.trackLearn.Close(); err != nil {
+			log.Printf("Close wreckscope.db: %v", err)
+		}
+		a.trackLearn = nil
 	}
 	return nil
 }

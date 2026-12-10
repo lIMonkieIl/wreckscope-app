@@ -19,6 +19,8 @@ type Medic struct {
 // SetupCompleted is first-run only, not "telemetry already enabled".
 type Settings struct {
 	DrawTrackOutline bool `json:"drawTrackOutline"`
+	// TrackColour: CSS colour for the learned outline (empty = map label token).
+	TrackColour string `json:"trackColour,omitempty"`
 	recovery.Settings
 	SpeedUnit           string `json:"speedUnit"`
 	MuteAlertSound      bool   `json:"muteAlertSound"`

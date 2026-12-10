@@ -49,6 +49,10 @@ export function CompleteSetup(): $CancellablePromise<{ [_ in string]?: any } | n
     return $Call.ByID(2727785878);
 }
 
+export function DataDirBytes(): $CancellablePromise<number> {
+    return $Call.ByID(1472905204);
+}
+
 /**
  * EnableTelemetry enables UDP on the auto-detected config path.
  */

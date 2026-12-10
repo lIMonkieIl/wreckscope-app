@@ -25,6 +25,11 @@ export interface Medic {
  */
 export interface Settings {
     "drawTrackOutline": boolean;
+
+    /**
+     * TrackColour: CSS colour for the learned outline (empty = map label token).
+     */
+    "trackColour"?: string;
     "cautionSeconds": number;
     "alertSeconds": number;
     "speedThreshold": number;

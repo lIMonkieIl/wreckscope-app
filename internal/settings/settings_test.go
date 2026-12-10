@@ -61,6 +61,27 @@ func TestUpdatesDirUnderAppData(t *testing.T) {
 	}
 }
 
+func TestDataDirBytesSumsFolder(t *testing.T) {
+	dir := t.TempDir()
+	PathOverride = filepath.Join(dir, fileName)
+	t.Cleanup(func() { PathOverride = "" })
+
+	if err := os.WriteFile(filepath.Join(dir, "a.bin"), []byte("12345"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(dir, "webview")
+	if err := os.MkdirAll(sub, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "c.bin"), []byte("abcdef"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got := DataDirBytes()
+	if got != 11 {
+		t.Fatalf("DataDirBytes=%d want 11", got)
+	}
+}
+
 func TestLoadSaveRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, fileName)

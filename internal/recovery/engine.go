@@ -419,7 +419,18 @@ func classifyPersistent(p *tracked, now time.Time, s Settings, racing bool) (str
 }
 
 // Evaluate returns an ordered car snapshot. Call on packets and as time advances.
+// Honours HideBots (UI roster). Track learn must use EvaluateAllCompetitors instead.
 func (e *Engine) Evaluate(now time.Time, racing bool) []Car {
+	return e.evaluate(now, racing, false)
+}
+
+// EvaluateAllCompetitors returns every recently updated car, including bots.
+// Used by track auto-learn so HideBots never starves the footprint of AI/field telemetry.
+func (e *Engine) EvaluateAllCompetitors(now time.Time, racing bool) []Car {
+	return e.evaluate(now, racing, true)
+}
+
+func (e *Engine) evaluate(now time.Time, racing bool, includeBots bool) []Car {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	cars := []Car{}
@@ -427,7 +438,7 @@ func (e *Engine) Evaluate(now time.Time, racing bool) []Car {
 		if p.Updated.IsZero() || now.Sub(p.Updated) > 2*time.Second {
 			continue
 		}
-		if e.settings.HideBots && p.IsBot {
+		if !includeBots && e.settings.HideBots && p.IsBot {
 			continue
 		}
 		c := p.Car

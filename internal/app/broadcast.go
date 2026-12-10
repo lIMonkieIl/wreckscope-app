@@ -12,7 +12,9 @@ const StreamTelemetry = "telemetry"
 
 // refreshSnapshotFrame marshals the engine Snapshot into latestFrame (no fan-out).
 func (a *App) refreshSnapshotFrame() []byte {
-	b, err := json.Marshal(a.engine.Snapshot())
+	snap := a.engine.Snapshot()
+	a.enrichTrackLearn(&snap)
+	b, err := json.Marshal(snap)
 	if err != nil {
 		return nil
 	}

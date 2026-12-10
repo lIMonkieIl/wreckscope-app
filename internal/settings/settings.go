@@ -56,12 +56,36 @@ func UpdatesDir() (string, error) {
 	return filepath.Join(dir, "updates"), nil
 }
 
-func dataDir() (string, error) {
+// DataDir returns %AppData%\WreckScope (settings.json, wreckscope.db, webview, updates).
+func DataDir() (string, error) {
+	if PathOverride != "" {
+		return filepath.Dir(PathOverride), nil
+	}
 	root, err := lookupUserConfig()
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(root, appDataFolder), nil
+}
+
+func dataDir() (string, error) { return DataDir() }
+
+// DataDirBytes returns total on-disk bytes under %AppData%\WreckScope\
+// (settings, caches/webview, wreckscope.db, updates — everything).
+func DataDirBytes() int64 {
+	dir, err := DataDir()
+	if err != nil {
+		return 0
+	}
+	var total int64
+	_ = filepath.Walk(dir, func(_ string, info os.FileInfo, err error) error {
+		if err != nil || info == nil || info.IsDir() {
+			return nil
+		}
+		total += info.Size()
+		return nil
+	})
+	return total
 }
 
 // Load reads settings.json (UTF-8 BOM allowed).

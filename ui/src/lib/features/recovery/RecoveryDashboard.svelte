@@ -73,6 +73,7 @@
 		speedUnit: 'km/h',
 		muteAlertSound: false,
 		drawTrackOutline: false,
+		trackColour: '',
 		theme: 'wreckscope',
 		mode: 'system',
 		view: 'recovery',
@@ -104,6 +105,7 @@
 			a.speedUnit === b.speedUnit &&
 			a.muteAlertSound === b.muteAlertSound &&
 			Boolean(a.drawTrackOutline) === Boolean(b.drawTrackOutline) &&
+			(a.trackColour || '') === (b.trackColour || '') &&
 			Boolean(a.hideToTray) === Boolean(b.hideToTray) &&
 			a.theme === b.theme &&
 			a.mode === b.mode &&
@@ -796,6 +798,7 @@
 	let dashboardChanged = $derived(
 		liveSettings.speedUnit !== defaults.speedUnit ||
 			Boolean(liveSettings.drawTrackOutline) !== Boolean(defaults.drawTrackOutline) ||
+			(liveSettings.trackColour || '') !== (defaults.trackColour || '') ||
 			Boolean(liveSettings.hideToTray) !== Boolean(defaults.hideToTray) ||
 			normalizeView(liveSettings.view) !== normalizeView(defaults.view),
 	);
@@ -852,6 +855,7 @@
 		patchSettings({
 			speedUnit: defaults.speedUnit,
 			drawTrackOutline: false,
+			trackColour: '',
 			hideToTray: false,
 			view: defaults.view,
 		});
@@ -1329,6 +1333,7 @@
 			onResetDashboard={resetDashboardSettings}
 			onResetDetection={resetDetectionSettings}
 			onToggleDemo={(enabled) => void toggleDemo(enabled)}
+			dataDirBytes={snapshot.trackLearn?.dataDirBytes ?? 0}
 			bind:configSectionEl
 		/>
 	{/snippet}

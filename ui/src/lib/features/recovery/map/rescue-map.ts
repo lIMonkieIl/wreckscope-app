@@ -1,4 +1,4 @@
-import { trackOutline } from './track-outline';
+import { ribbonCenterlinePath } from './track-outline';
 import { displaySpeed } from '../speed';
 import type { RaceDetails, RecoveryCar, SpeedUnit, TelemetrySnapshot } from '../telemetry';
 
@@ -164,8 +164,9 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		].join('');
 	}
 	const trackSamples = new Map<number, Point[]>();
-	const footprintCellSize = 3;
-	const trackFootprint = new Map<string, Point>();
+	/** Solid centerline ribbons from progress-binned learn (hit bins only). */
+	let trackRibbons: { points: Point[]; closed: boolean; width: number }[] = [];
+	let trackLearnRevision = -1;
 	let trackBounds: Bounds | null = null,
 		selectedSlot: number | null = null,
 		followedSlot: number | null = null,
@@ -199,7 +200,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 	}
 	function resetMapHistory() {
 		trackSamples.clear();
-		trackFootprint.clear();
+		// Keep learned ribbons across race epoch — they are per track id in SQLite.
 		carHeadings.clear();
 		lapState.clear();
 		lapTrace.clear();
@@ -309,7 +310,6 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			return;
 		}
 		const now = performance.now();
-		const trackStatuses = new Map(latest?.standings?.map((car) => [car.slot, car.trackStatus]));
 		for (const c of cars) {
 			if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) continue;
 			let h = trackSamples.get(c.slot) || [];
@@ -323,17 +323,6 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 				h.push({ x: c.x, y: c.y, z: c.z });
 				if (h.length > 220) h.shift();
 				trackSamples.set(c.slot, h);
-			}
-			if (
-				trackStatuses.get(c.slot) === 0 &&
-				Date.now() - Date.parse(c.updated) <= 2000 &&
-				c.speed > 3 &&
-				trackFootprint.size < 12000
-			) {
-				const x = Math.floor(c.x / footprintCellSize);
-				const z = Math.floor(c.z / footprintCellSize);
-				const key = x + ',' + z;
-				if (!trackFootprint.has(key)) trackFootprint.set(key, { x, y: c.y, z });
 			}
 			if (c.orientation) {
 				const [qx, qy, qz, qw] = c.orientation;
@@ -413,24 +402,45 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			const [sx, sy] = rotate(c.x - cx, depth(c) - cz, cameraAngle);
 			return [width / 2 + sx * scale, height / 2 + sy * scale];
 		};
-		path.setAttribute(
-			'transform',
-			`translate(${width / 2} ${height / 2}) rotate(${(cameraAngle * 180) / Math.PI}) scale(${scale}) translate(${-cx} ${-cz})`,
-		);
+		const layerXF = `translate(${width / 2} ${height / 2}) rotate(${(cameraAngle * 180) / Math.PI}) scale(${scale}) translate(${-cx} ${-cz})`;
+		const learnLayer = element<SVGGElement>('trackLearnLayer');
+		learnLayer.setAttribute('transform', layerXF);
+		path.setAttribute('transform', layerXF);
 		path.setAttribute('opacity', hasAlert ? '.16' : elevated ? '.65' : '.34');
 		if (now - lastTrackRender > 180 || lastTrackRender === 0) {
+			learnLayer.replaceChildren();
 			path.replaceChildren();
-			if (trackFootprint.size && latest?.settings.drawTrackOutline) {
-				path.append(
-					node('path', {
-						d: trackOutline(trackFootprint, footprintCellSize, depth),
-						fill: 'none',
-						stroke: 'var(--map-label)',
-						'stroke-width': 1.5,
-						'stroke-linecap': 'round',
-						'vector-effect': 'non-scaling-stroke',
-					}),
-				);
+			if (trackRibbons.length && latest?.settings.drawTrackOutline) {
+				const colour =
+					(latest.settings.trackColour || '').trim() || 'var(--map-label)';
+				// Solid single ribbon via thick round stroke (no parallel stringy edges).
+				for (const ribbon of trackRibbons) {
+					const d = ribbonCenterlinePath(ribbon.points, depth, ribbon.closed);
+					if (!d) continue;
+					const w = Math.max(3, ribbon.width || 9);
+					learnLayer.append(
+						node('path', {
+							d,
+							fill: 'none',
+							stroke: colour,
+							'stroke-opacity': '0.22',
+							'stroke-width': String(w * 1.12),
+							'stroke-linejoin': 'round',
+							'stroke-linecap': 'round',
+						}),
+					);
+					learnLayer.append(
+						node('path', {
+							d,
+							fill: 'none',
+							stroke: colour,
+							'stroke-opacity': '0.5',
+							'stroke-width': String(w),
+							'stroke-linejoin': 'round',
+							'stroke-linecap': 'round',
+						}),
+					);
+				}
 			}
 			for (const [slot, h] of trackSamples) {
 				if (h.length < 2) continue;
@@ -487,7 +497,19 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		function feature(p: TrackMarker | null, text: string, color: string) {
 			if (!p) return;
 			const [fx, fy] = point(p);
-			const [dx, dy] = rotate(-Math.sin(p.heading) * 13, -Math.cos(p.heading) * 13, cameraAngle);
+			// Short tick across the ribbon — drawn in trackFeatureLayer ABOVE track fill.
+			const [dx, dy] = rotate(-Math.sin(p.heading) * 10, -Math.cos(p.heading) * 10, cameraAngle);
+			features.append(
+				node('line', {
+					x1: fx - dx,
+					y1: fy - dy,
+					x2: fx + dx,
+					y2: fy + dy,
+					stroke: 'var(--map-canvas)',
+					'stroke-width': 5,
+					'stroke-linecap': 'round',
+				}),
+			);
 			features.append(
 				node('line', {
 					x1: fx - dx,
@@ -495,13 +517,23 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 					x2: fx + dx,
 					y2: fy + dy,
 					stroke: color,
-					'stroke-width': 3,
+					'stroke-width': 2.5,
+					'stroke-linecap': 'round',
 				}),
 			);
 			features.append(
 				node(
 					'text',
-					{ x: fx + 13, y: fy - 9, fill: color, 'font-size': 12, 'font-weight': 'bold' },
+					{
+						x: fx + 12,
+						y: fy - 8,
+						fill: color,
+						'font-size': 11,
+						'font-weight': 'bold',
+						stroke: 'var(--map-canvas)',
+						'stroke-width': 3,
+						'paint-order': 'stroke',
+					},
 					text,
 				),
 			);
@@ -878,8 +910,27 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			speedUnit = unit;
 			if (latest && (latest.mode !== snapshot.mode || latest.raceEpoch !== snapshot.raceEpoch))
 				resetMapHistory();
-			if (latest?.settings.drawTrackOutline !== snapshot.settings.drawTrackOutline)
+			if (
+				latest?.settings.drawTrackOutline !== snapshot.settings.drawTrackOutline ||
+				(latest?.settings.trackColour || '') !== (snapshot.settings.trackColour || '')
+			)
 				lastTrackRender = 0;
+			const learn = snapshot.trackLearn;
+			if (learn && learn.ribbons && learn.revision !== trackLearnRevision) {
+				trackRibbons = learn.ribbons
+					.filter((r) => r.points?.length >= 2)
+					.map((r) => ({
+						points: r.points.map((p) => ({ x: p.x, y: p.y, z: p.z })),
+						closed: !!r.closed,
+						width: r.width || 9,
+					}));
+				trackLearnRevision = learn.revision;
+				lastTrackRender = 0;
+			} else if (learn && learn.trackId !== latest?.trackLearn?.trackId) {
+				trackRibbons = [];
+				trackLearnRevision = -1;
+				lastTrackRender = 0;
+			}
 			latest = snapshot;
 			unrecoverable = dismissed;
 			medicSlots = new Set(snapshot.medics ?? []);
