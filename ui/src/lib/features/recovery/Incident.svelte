@@ -73,25 +73,41 @@
 <style>
   /* Glass border / accent tint — theme tokens Tailwind can't replace 1:1. */
   .incident-entry {
-    --severity: var(--color-warning-500);
+    --accent: var(--color-warning-500);
     --glass-surface: light-dark(
       var(--color-surface-50),
       var(--color-surface-950)
     );
     border: var(--default-border-width) solid
-      color-mix(in srgb, var(--severity) 45%, transparent);
-    border-inline-start: var(--default-border-width) solid var(--severity);
+      color-mix(in srgb, var(--accent) 45%, transparent);
+    border-inline-start: var(--default-border-width) solid var(--accent);
     border-radius: min(var(--radius-container), 0.45rem);
     background: color-mix(
       in srgb,
-      var(--severity) 12%,
+      var(--accent) 12%,
       color-mix(in srgb, var(--glass-surface) 94%, transparent)
     );
     backdrop-filter: blur(10px);
     box-shadow: 0 4px 16px #0002;
+    animation: incident-in 180ms ease-out;
+  }
+  @keyframes incident-in {
+    from {
+      opacity: 0;
+      translate: 0 0.35rem;
+    }
+    to {
+      opacity: 1;
+      translate: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .incident-entry {
+      animation: none;
+    }
   }
   .incident-entry.urgent {
-    --severity: var(--color-error-500);
+    --accent: var(--color-error-500);
   }
   .brief-status {
     color: light-dark(var(--color-warning-800), var(--color-warning-300));
@@ -102,14 +118,14 @@
   .brief-dismiss {
     color: light-dark(var(--color-surface-950), var(--color-surface-50));
     border-inline-start: var(--default-border-width) solid
-      color-mix(in srgb, var(--severity) 45%, transparent);
-    background: color-mix(in srgb, var(--severity) 14%, transparent);
+      color-mix(in srgb, var(--accent) 45%, transparent);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
   }
   .brief-dismiss:hover {
-    background: color-mix(in srgb, var(--severity) 24%, transparent);
+    background: color-mix(in srgb, var(--accent) 24%, transparent);
   }
   :is(.incident-brief, .brief-dismiss):focus-visible {
-    outline: 2px solid var(--severity);
+    outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
 </style>

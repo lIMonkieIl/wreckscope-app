@@ -68,3 +68,24 @@
     </button>
   </div>
 </div>
+
+<style>
+  .update-banner {
+    animation: update-banner-in 220ms ease-out;
+  }
+  @keyframes update-banner-in {
+    from {
+      opacity: 0;
+      translate: 0 0.5rem;
+    }
+    to {
+      opacity: 1;
+      translate: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .update-banner {
+      animation: none;
+    }
+  }
+</style>

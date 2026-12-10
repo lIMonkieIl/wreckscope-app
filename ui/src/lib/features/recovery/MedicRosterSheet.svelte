@@ -2,6 +2,10 @@
 	import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
 	import ControlIcon from '#lib/components/ControlIcon.svelte';
 	import FieldHelp from '#lib/components/FieldHelp.svelte';
+	import {
+		overlayBackdropMotion,
+		overlayDrawerMotion,
+	} from '#lib/components/overlayMotion';
 	import type { AlwaysMedic, MedicEntry } from './telemetry';
 
 	const alwaysMedicsHelp =
@@ -23,13 +27,6 @@
 	/** User marks only — built-ins stay in their own section. */
 	const userRoster = $derived(roster.filter((m) => !alwaysNames.has(m.name)));
 	const badgeCount = $derived(alwaysMedics.length + userRoster.length);
-
-	// Skeleton Dialog drawer recipe (https://www.skeleton.dev/docs/svelte/framework-components/dialog#drawer).
-	// Docs use justify-start / -translate-x (left); we mirror to justify-end / translate-x (right).
-	const animBackdrop =
-		'transition transition-discrete opacity-0 starting:data-[state=open]:opacity-0 data-[state=open]:opacity-100';
-	const animDrawer =
-		'sm:transition sm:transition-discrete sm:opacity-0 sm:translate-x-full sm:starting:data-[state=open]:opacity-0 sm:starting:data-[state=open]:translate-x-full sm:data-[state=open]:opacity-100 sm:data-[state=open]:translate-x-0';
 
 	let offset = $state(0);
 	let drag: { id: number; y: number } | undefined;
@@ -104,14 +101,14 @@
 		{/if}
 	</Dialog.Trigger>
 	<Portal>
-		<Dialog.Backdrop class="fixed inset-0 z-[100] bg-surface-950/60 {animBackdrop}" />
+		<Dialog.Backdrop class="fixed inset-0 z-[100] bg-surface-950/60 {overlayBackdropMotion}" />
 		<!-- Phone: bottom sheet. sm+: Skeleton drawer Positioner (justify-end = right dock). -->
 		<Dialog.Positioner
 			class="fixed inset-0 z-[100] flex items-end justify-center sm:items-stretch sm:justify-end"
 		>
 			<Dialog.Content
 				style={`--sheet-offset: ${offset}px`}
-				class="medic-roster-panel responsive-dialog flex max-h-[85dvh] w-full max-w-full flex-col overflow-hidden rounded-t-(--radius-container) border border-surface-300-700 bg-surface-50-950 shadow-xl sm:h-screen sm:max-h-none sm:w-sm sm:rounded-none sm:border-y-0 sm:border-r-0 {animDrawer}"
+				class="medic-roster-panel responsive-dialog flex max-h-[85dvh] w-full max-w-full flex-col overflow-hidden rounded-t-(--radius-container) border border-surface-300-700 bg-surface-50-950 shadow-xl sm:h-screen sm:max-h-none sm:w-sm sm:rounded-none sm:border-y-0 sm:border-r-0 {overlayDrawerMotion}"
 			>
 				<Dialog.Context>
 					{#snippet children(dialog)}
@@ -223,12 +220,6 @@
 </Dialog>
 
 <style>
-	@media (min-width: 640px) {
-		/* Drawer owns translate-x; clear phone sheet --sheet-offset translate. */
-		:global(.medic-roster-panel.responsive-dialog) {
-			translate: none;
-		}
-	}
 	.medic-count {
 		background: light-dark(#4fd1c5, #1a8f84);
 		color: light-dark(#083b36, #e8fffc);

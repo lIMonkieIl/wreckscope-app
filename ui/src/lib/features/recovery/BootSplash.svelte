@@ -6,7 +6,7 @@
 </script>
 
 <div
-  class="fixed inset-0 z-100 grid place-items-center transition-opacity duration-280 ease-in-out bg-[light-dark(var(--color-surface-100,#f4f6f8),var(--color-surface-950,#111820))] {fading
+  class="fixed inset-0 z-100 grid place-items-center transition-opacity duration-280 ease-in-out motion-reduce:transition-none bg-[light-dark(var(--color-surface-100,#f4f6f8),var(--color-surface-950,#111820))] {fading
     ? 'pointer-events-none opacity-0'
     : ''}"
   role="status"

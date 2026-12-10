@@ -2,6 +2,7 @@
   import { Dialog, Portal } from "@skeletonlabs/skeleton-svelte";
   import type { Snippet } from "svelte";
   import ControlIcon from "./ControlIcon.svelte";
+  import { overlayBackdropMotion, overlayPanelMotion } from "./overlayMotion";
 
   let {
     title,
@@ -53,12 +54,12 @@
 </script>
 
 <Portal>
-  <Dialog.Backdrop class="fixed inset-0 {layer} bg-surface-950/60" />
+  <Dialog.Backdrop class="fixed inset-0 {layer} bg-surface-950/60 {overlayBackdropMotion}" />
   <Dialog.Positioner
     class="fixed inset-0 {layer} grid items-end justify-items-center sm:place-items-center sm:p-4">
     <Dialog.Content
       style={`--sheet-offset: ${offset}px`}
-      class="responsive-dialog flex max-h-[85dvh] w-full max-w-full flex-col overflow-hidden rounded-t-(--radius-container) border border-surface-300-700 bg-surface-50-950 shadow-xl sm:max-h-[90dvh] sm:rounded-(--radius-container) {width}">
+      class="responsive-dialog flex max-h-[85dvh] w-full max-w-full flex-col overflow-hidden rounded-t-(--radius-container) border border-surface-300-700 bg-surface-50-950 shadow-xl sm:max-h-[90dvh] sm:rounded-(--radius-container) {width} {overlayPanelMotion}">
       <Dialog.Context>
         {#snippet children(dialog)}
           <button
