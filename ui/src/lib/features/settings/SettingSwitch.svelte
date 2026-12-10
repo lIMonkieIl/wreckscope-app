@@ -5,20 +5,22 @@
 
   let {
     label,
-    description,
+    description = "",
     checked = $bindable(),
     disabled = false,
     maturity,
     onChange,
   }: {
     label: string;
-    description: string;
+    /** Tip text; omit to hide FieldHelp (compact surfaces / nested popovers). */
+    description?: string;
     checked: boolean;
     disabled?: boolean;
     maturity?: SettingMaturity;
     onChange?: (value: boolean) => void;
   } = $props();
   const id = $props.id();
+  const helpId = id + "-help";
 </script>
 
 <!-- Tip stays outside <label>; wrapping FieldHelp in the switch label made row
@@ -35,9 +37,11 @@
         : 'cursor-pointer'}">
       {label}
     </label>
-    <span data-setting-help class="relative z-10 inline-flex shrink-0">
-      <FieldHelp {label} text={description} />
-    </span>
+    {#if description}
+      <span data-setting-help class="relative z-10 inline-flex shrink-0">
+        <FieldHelp {label} text={description} />
+      </span>
+    {/if}
     <SettingMaturityBadge {maturity} />
     <label
       for={id}
@@ -54,7 +58,7 @@
       type="checkbox"
       role="switch"
       aria-label={label}
-      aria-describedby={id + "-help"}
+      aria-describedby={description ? helpId : undefined}
       {checked}
       onchange={(event) => {
         const next = event.currentTarget.checked;
@@ -75,5 +79,7 @@
       class="absolute top-1 left-1 size-4 rounded-full bg-white transition-transform peer-checked:translate-x-5 motion-reduce:transition-none"
     ></span>
   </label>
-  <span id={id + "-help"} class="sr-only">{description}</span>
+  {#if description}
+    <span id={helpId} class="sr-only">{description}</span>
+  {/if}
 </div>

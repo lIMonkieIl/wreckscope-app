@@ -38,7 +38,6 @@
 	import WhatsNewSheet from './updates/WhatsNewSheet.svelte';
 	import { dismissUpdateVersion, dismissedUpdateVersion } from './updates/updateBannerDismiss';
 	import { markWhatsNewSeen, seenWhatsNewVersion } from './updates/whatsNewDismiss';
-	import { Dialog, QrCode } from '@skeletonlabs/skeleton-svelte';
 	import { setCommittedDocumentTheme } from '#lib/features/appearance/themeHover';
 	import carPreviewIDs from './map/carPreviewIDs.json';
 	import trackPreviews from './map/trackPreviewManifest.json';
@@ -46,12 +45,12 @@
 	import BrandMark from '#lib/components/BrandMark.svelte';
 	import BrandWordmark from '#lib/components/BrandWordmark.svelte';
 	import TitleBar from '#lib/components/TitleBar.svelte';
-	import ResponsiveDialogContent from '#lib/components/ResponsiveDialogContent.svelte';
 	import ControlIcon from '#lib/components/ControlIcon.svelte';
 	import { mountRescueMap } from './map/rescue-map';
 	import type { UpdateHeaderPhase } from './updates/UpdateHeaderControls.svelte';
 	import SettingsDialog from './SettingsDialog.svelte';
 	import MedicRosterSheet from './MedicRosterSheet.svelte';
+	import DeviceViewPopover from './DeviceViewPopover.svelte';
 	import TrackMapPanel from './map/TrackMapPanel.svelte';
 	import DashboardAside from './DashboardAside.svelte';
 	import RaceViewPanels from './RaceViewPanels.svelte';
@@ -1170,6 +1169,10 @@
 		qrStatus = 'Starting…';
 		try {
 			applyDeviceAccess(await setLanEnabled(true));
+			snapshot = {
+				...snapshot,
+				settings: withNormalizedSettings({ ...snapshot.settings, lanEnabled: true }),
+			};
 		} catch {
 			qrStatus = 'Could not enable.';
 			deviceListenState = 'error';
@@ -1183,12 +1186,20 @@
 		deviceWarn = 'Connected phones will drop.';
 		try {
 			applyDeviceAccess(await setLanEnabled(false));
+			snapshot = {
+				...snapshot,
+				settings: withNormalizedSettings({ ...snapshot.settings, lanEnabled: false }),
+			};
 			deviceWarn = '';
 		} catch {
 			qrStatus = 'Could not disable.';
 		} finally {
 			deviceBusy = false;
 		}
+	}
+
+	function toggleDeviceLan(enabled: boolean) {
+		void (enabled ? enableDeviceView() : disableDeviceView());
 	}
 
 	$effect(() => {
@@ -1263,97 +1274,19 @@
 			onUnmark={(name) => void unmarkMedicByName(name)}
 		/>
 		{#if desktopBridge}
-			<Dialog
-				preventScroll
-				closeOnInteractOutside
-				open={phoneOpen}
-				onOpenChange={({ open }) => showPhone(open)}
-			>
-				<Dialog.Trigger
-					class="btn-icon preset-ghost device-listen-btn"
-					data-state={deviceListenState}
-					aria-label={deviceListenState === 'online'
-						? 'Device view, online'
-						: deviceListenState === 'error'
-							? 'Device view, error'
-							: 'Device view, off'}
-					title={deviceListenState === 'online'
-						? 'Device view · online'
-						: deviceListenState === 'error'
-							? 'Device view · error'
-							: 'Device view · off'}
-				>
-					<span class="device-listen-dot" data-state={deviceListenState} aria-hidden="true"></span>
-					<ControlIcon name="device" />
-				</Dialog.Trigger>
-				<ResponsiveDialogContent title="Device view" width="sm:max-w-sm">
-					{#if deviceListenState === 'off'}
-						<div class="min-w-0">
-							{#if qrStatus}
-								<p role="status" class="mb-3 text-sm text-surface-700-300">{qrStatus}</p>
-							{/if}
-							<div class="flex justify-end">
-								<button
-									type="button"
-									class="btn preset-filled-primary-500"
-									disabled={deviceBusy}
-									onclick={() => void enableDeviceView()}
-								>
-									{deviceBusy ? 'Working…' : 'Enable'}
-								</button>
-							</div>
-						</div>
-					{:else if qrURL}
-						<div class="grid min-w-0 justify-items-center gap-4">
-							<QrCode value={qrURL} encoding={{ ecc: 'H' }} class="grid w-full place-items-center">
-								<QrCode.Frame class="device-qr" aria-label="Phone dashboard QR code">
-									<QrCode.Pattern fill="#090909" />
-								</QrCode.Frame>
-								<QrCode.Overlay
-									class="grid size-8 place-items-center rounded-full border-2 border-surface-50 bg-surface-950"
-								>
-									<BrandMark size={22} />
-								</QrCode.Overlay>
-							</QrCode>
-							<p
-								class="w-full truncate text-center font-mono text-xs text-surface-700-300"
-								title={qrURL}
-							>
-								{qrURL}
-							</p>
-							{#if deviceWarn}
-								<p role="status" class="w-full text-sm text-warning-700-300">{deviceWarn}</p>
-							{/if}
-							<div class="flex w-full justify-end">
-								<button
-									type="button"
-									class="btn preset-ghost"
-									disabled={deviceBusy}
-									onclick={() => void disableDeviceView()}
-								>
-									{deviceBusy ? 'Working…' : 'Disable'}
-								</button>
-							</div>
-						</div>
-					{:else}
-						<div class="min-w-0">
-							<p role="status" class="mb-3 text-sm text-surface-700-300">
-								{qrStatus || 'Starting…'}
-							</p>
-							<div class="flex justify-end">
-								<button
-									type="button"
-									class="btn preset-ghost"
-									disabled={deviceBusy}
-									onclick={() => void disableDeviceView()}
-								>
-									{deviceBusy ? 'Working…' : 'Disable'}
-								</button>
-							</div>
-						</div>
-					{/if}
-				</ResponsiveDialogContent>
-			</Dialog>
+			<DeviceViewPopover
+				bind:open={phoneOpen}
+				{deviceListenState}
+				lanEnabled={!!liveSettings.lanEnabled}
+				hideToTray={!!liveSettings.hideToTray}
+				{qrURL}
+				{qrStatus}
+				{deviceWarn}
+				{deviceBusy}
+				onOpenChange={(open) => void showPhone(open)}
+				onToggleLan={toggleDeviceLan}
+				onToggleHideToTray={(v) => patchSettings({ hideToTray: v })}
+			/>
 		{/if}
 		<SettingsDialog
 			open={settingsOpen}
@@ -1572,7 +1505,7 @@
 		font-variant-numeric: tabular-nums;
 	}
 
-	/* Dialog.Trigger is a child component — badge mirrors title-bar conn-dot tokens. */
+	/* Popover.Trigger is a child component — badge mirrors title-bar conn-dot tokens. */
 	:global(.device-listen-btn) {
 		position: relative;
 	}

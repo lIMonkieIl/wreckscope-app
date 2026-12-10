@@ -432,6 +432,10 @@ body.map-open {
 	shape-rendering: crispEdges;
 	border-radius: var(--radius-base);
 }
+.device-qr.device-qr-compact {
+	width: min(9rem, 100%);
+	padding: 8px;
+}
 label:has(input:focus-visible) {
 	outline: 2px solid currentColor;
 }

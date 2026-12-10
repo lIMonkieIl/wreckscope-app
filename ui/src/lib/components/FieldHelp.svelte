@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { Dialog, Popover, Portal } from "@skeletonlabs/skeleton-svelte";
   import ResponsiveDialogContent from "#lib/components/ResponsiveDialogContent.svelte";
+  import { overlayPopoverMotion } from "#lib/components/overlayMotion";
 
   let { label, text }: { label: string; text: string } = $props();
   let desktopOpen = $state(false);
@@ -49,7 +50,7 @@
         <!-- Above Settings dialog (z-[100]). -->
         <Popover.Positioner class="z-110!">
           <Popover.Content
-            class="card w-[min(17rem,calc(100vw-2rem))] border border-surface-300-700 bg-surface-100-900 p-3 text-sm shadow-xl transition transition-discrete duration-150 opacity-0 scale-[0.98] starting:data-[state=open]:opacity-0 starting:data-[state=open]:scale-[0.98] data-[state=open]:opacity-100 data-[state=open]:scale-100 motion-reduce:transition-none">
+            class="card w-[min(17rem,calc(100vw-2rem))] border border-surface-300-700 bg-surface-100-900 p-3 text-sm shadow-xl {overlayPopoverMotion}">
             <Popover.Title class="sr-only">{label}</Popover.Title>
             {text}
           </Popover.Content>
