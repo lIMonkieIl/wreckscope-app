@@ -54,7 +54,7 @@
 	} = $props();
 </script>
 
-<section class="race-panel card track-panel">
+<section class="race-panel card track-panel" aria-label="Track map">
 	<div
 		id="mapSurface"
 		class="map-surface"
@@ -69,7 +69,6 @@
 				hidden={dismissedCount === 0}
 				onclick={onUndo}>Undo dismissal</button
 			>
-			<h2 class="panel-title map-chrome-title">Track map</h2>
 			<div class="map-chrome-end">
 				<button
 					id="mapTrueFullscreen"

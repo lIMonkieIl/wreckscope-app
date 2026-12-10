@@ -105,8 +105,8 @@ body.map-open {
 	display: block;
 }
 .brand-bull {
-	width: 44px;
-	height: 44px;
+	width: 36px;
+	height: 36px;
 }
 .race-content {
 	box-sizing: border-box;
@@ -114,11 +114,11 @@ body.map-open {
 	max-width: min(100rem, 100%);
 	min-width: 0;
 	margin: auto;
-	padding: calc(var(--spacing) * 5);
+	padding: calc(var(--spacing) * 3);
 }
 .race-grid {
 	display: grid;
-	gap: calc(var(--spacing) * 4);
+	gap: calc(var(--spacing) * 3);
 	grid-template-columns: minmax(12rem, 0.75fr) minmax(0, 1.9fr) minmax(16rem, 0.9fr);
 }
 .race-panel {
@@ -132,11 +132,11 @@ body.map-open {
 	align-items: center;
 	justify-content: space-between;
 	gap: calc(var(--spacing) * 2);
-	padding: calc(var(--spacing) * 3);
+	padding: calc(var(--spacing) * 2);
 }
 .queue {
 	display: grid;
-	gap: calc(var(--spacing) * 2);
+	gap: calc(var(--spacing) * 1.5);
 	max-height: 20rem;
 	overflow: auto;
 }
@@ -204,10 +204,10 @@ body.map-open {
 .map-surface:is(:fullscreen, .map-expanded) .map-chrome-end {
 	display: inline-flex;
 }
-/* Collapsed: title + controls share one chrome row so the map gets more height. */
+/* Collapsed: canvas fills the panel; floating controls overlay (no title row). */
 .map-surface:not(:fullscreen, .map-expanded) {
 	display: grid;
-	grid-template-rows: auto minmax(0, 1fr);
+	grid-template-rows: minmax(0, 1fr);
 	grid-template-columns: minmax(0, 1fr);
 	background: transparent;
 	border-radius: 0;
@@ -216,56 +216,41 @@ body.map-open {
 .map-surface:not(:fullscreen, .map-expanded) > #map,
 .map-surface:not(:fullscreen, .map-expanded) > .empty,
 .map-surface:not(:fullscreen, .map-expanded) > .map-view-strip,
-.map-surface:not(:fullscreen, .map-expanded) > .map-compose {
-	grid-row: 2;
+.map-surface:not(:fullscreen, .map-expanded) > .map-compose,
+.map-surface:not(:fullscreen, .map-expanded) > .map-chrome {
+	grid-row: 1;
 	grid-column: 1;
 	min-height: 0;
 }
 .map-surface:not(:fullscreen, .map-expanded) > #map {
 	width: 100%;
 	height: 100%;
-	border-radius: var(--radius-container);
+	border-radius: 0;
 	background: var(--map-canvas);
 	overflow: hidden;
 }
 .map-surface:not(:fullscreen, .map-expanded) > .empty {
 	position: relative;
 	inset: auto;
-	border-radius: var(--radius-container);
+	border-radius: 0;
 }
+/* Always float (undo + expanded exit); never a header strip. */
 .map-surface .map-chrome {
+	position: absolute;
 	z-index: 2;
+	inset: max(calc(var(--spacing) * 2), env(safe-area-inset-top)) calc(var(--spacing) * 2) auto;
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
+	justify-content: flex-end;
 	gap: calc(var(--spacing) * 1.25);
 	pointer-events: none;
-}
-.map-surface:not(:fullscreen, .map-expanded) .map-chrome {
-	grid-row: 1;
-	grid-column: 1;
-	padding-block: calc(var(--spacing) * 2);
-	border-bottom: var(--default-border-width) solid
-		light-dark(var(--color-surface-300), var(--color-surface-700));
-}
-.map-surface:is(:fullscreen, .map-expanded) .map-chrome {
-	position: absolute;
-	inset: max(calc(var(--spacing) * 2), env(safe-area-inset-top)) calc(var(--spacing) * 2) auto;
 }
 .map-chrome button {
 	pointer-events: auto;
 }
 .map-chrome button:disabled {
 	opacity: 0.5;
-}
-.map-chrome-title {
-	margin: 0;
-	padding: 0;
-	border: 0;
-	line-height: 1;
-}
-.map-surface:is(:fullscreen, .map-expanded) .map-chrome-title {
-	display: none;
 }
 .map-chrome-end {
 	display: none;
@@ -450,7 +435,7 @@ label:has(input:focus-visible) {
 }
 .brandline strong,
 .brandline .brand-wordmark {
-	font-size: 1.1rem;
+	font-size: 1rem;
 	font-weight: 800;
 	text-transform: uppercase;
 }
@@ -467,11 +452,11 @@ label:has(input:focus-visible) {
 	align-items: center;
 	gap: calc(var(--spacing) * 2);
 	margin: 0;
-	padding-block: calc(var(--spacing) * 3);
+	padding-block: calc(var(--spacing) * 2);
 	border-bottom: var(--default-border-width) solid
 		light-dark(var(--color-surface-300), var(--color-surface-700));
 	color: light-dark(var(--color-primary-800), var(--color-primary-300));
-	font-size: 0.85rem;
+	font-size: 0.8rem;
 	font-weight: 750;
 	letter-spacing: 0.095em;
 	text-transform: uppercase;
@@ -481,25 +466,26 @@ label:has(input:focus-visible) {
 	padding: 0;
 }
 .track-panel {
-	padding: calc(var(--spacing) * 3);
+	padding: 0;
+	overflow: hidden;
 }
 .race-panel-heading {
-	margin-bottom: calc(var(--spacing) * 3);
+	margin-bottom: calc(var(--spacing) * 2);
 	border-bottom: var(--default-border-width) solid
 		light-dark(var(--color-surface-300), var(--color-surface-700));
 }
-/* Chrome lives inside the surface now; bump clamp so the SVG keeps (and gains) height. */
+/* Map canvas fills the panel frame (no title strip). */
 .track-panel .map-surface:not(:fullscreen, .map-expanded) {
-	height: clamp(26rem, 68vh, 46rem);
+	height: clamp(26rem, 72vh, 48rem);
 }
 .session-rows {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
-	margin-block: calc(var(--spacing) * 2) calc(var(--spacing) * 5);
+	margin-block: calc(var(--spacing) * 1.5) calc(var(--spacing) * 3);
 	font-size: 0.8rem;
 }
 .session-rows :is(dt, dd) {
-	padding-block: calc(var(--spacing) * 3);
+	padding-block: calc(var(--spacing) * 2);
 	border-bottom: var(--default-border-width) solid
 		light-dark(var(--color-surface-300), var(--color-surface-800));
 }
@@ -510,13 +496,13 @@ label:has(input:focus-visible) {
 	font-variant-numeric: tabular-nums;
 }
 .queue {
-	margin-block: calc(var(--spacing) * 2) calc(var(--spacing) * 4);
+	margin-block: calc(var(--spacing) * 1.5) calc(var(--spacing) * 3);
 }
 .table-wrap .table {
 	font-size: 0.76rem;
 }
 .table-wrap .table :is(th, td) {
-	padding: calc(var(--spacing) * 2);
+	padding: calc(var(--spacing) * 1.5);
 	white-space: nowrap;
 }
 .map-chrome .btn-icon,
@@ -534,11 +520,11 @@ label:has(input:focus-visible) {
 	display: flex;
 	flex: 0 0 auto;
 	align-items: center;
-	gap: var(--spacing);
+	gap: calc(var(--spacing) * 0.5);
 }
 .header-controls .btn-icon {
-	width: 2.75rem;
-	height: 2.75rem;
+	width: 2.5rem;
+	height: 2.5rem;
 }
 .brandline,
 .brand-copy {
@@ -737,7 +723,7 @@ label:has(input:focus-visible) {
 	font-variant-numeric: tabular-nums;
 }
 .extended-standings :is(td, th) {
-	padding: 0.9rem 0.65rem;
+	padding: 0.55rem 0.5rem;
 	white-space: nowrap;
 }
 .extended-standings td:nth-child(9) {

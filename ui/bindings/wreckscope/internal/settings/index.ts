@@ -3,5 +3,6 @@
 
 export type {
     Medic,
-    Settings
+    Settings,
+    WindowBounds
 } from "./models.js";

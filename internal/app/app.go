@@ -67,6 +67,8 @@ type App struct {
 	trayIcon   []byte
 	quitting   atomic.Bool
 	medicsFlushAt time.Time
+	// settingsReady gates window-geometry disk writes until ServiceStartup has loaded settings.json.
+	settingsReady atomic.Bool
 
 	// Taskbar/tray urgent badge (WR-82).
 	dock        *dock.DockService
@@ -144,6 +146,7 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 		a.startLAN(runCtx)
 		a.syncTrayWithLAN()
 	}
+	a.markSettingsReady()
 	go a.quietUpdateCheck()
 	return nil
 }
@@ -296,6 +299,8 @@ func (a *App) SaveSettings(prefs settings.Settings) (settings.Settings, error) {
 	prefs.LanEnabled = current.LanEnabled
 	// Medic roster is owned by ToggleMedic / UnmarkMedic, not Settings form patches.
 	prefs.Medics = current.Medics
+	// Window geometry is owned by move/resize/close handlers.
+	prefs.Window = current.Window
 	saved, err := a.persistSettings(prefs)
 	if err != nil {
 		return saved, err

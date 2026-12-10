@@ -59,4 +59,20 @@ export interface Settings {
      * Medics: marked players (survive quit); remapped to slots by name while racing.
      */
     "medics"?: Medic[] | null;
+
+    /**
+     * Window: last size/position (desktop); omitted until first quit/move.
+     */
+    "window"?: WindowBounds;
+}
+
+/**
+ * WindowBounds is the last normal (non-minimised) window placement.
+ */
+export interface WindowBounds {
+    "x": number;
+    "y": number;
+    "width": number;
+    "height": number;
+    "maximised"?: boolean;
 }

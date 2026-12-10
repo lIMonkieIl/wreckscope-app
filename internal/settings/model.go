@@ -33,6 +33,8 @@ type Settings struct {
 	HideToTray bool `json:"hideToTray"`
 	// Medics: marked players (survive quit); remapped to slots by name while racing.
 	Medics []Medic `json:"medics,omitempty"`
+	// Window: last size/position (desktop); omitted until first quit/move.
+	Window WindowBounds `json:"window,omitempty"`
 }
 
 // Default returns brand + detection defaults for a fresh install.

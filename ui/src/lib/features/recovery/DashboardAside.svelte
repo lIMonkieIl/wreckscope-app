@@ -58,7 +58,7 @@
 	} = $props();
 </script>
 
-<aside class="race-panel card p-4">
+<aside class="race-panel card p-3">
 	{#if !raceView}<h2 class="panel-title">
 			Recovery queue
 			<span class="flex flex-wrap gap-1">

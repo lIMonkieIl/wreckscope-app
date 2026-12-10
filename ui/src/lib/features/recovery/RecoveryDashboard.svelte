@@ -1343,7 +1343,7 @@
 	{:else}
 		<header class="race-header">
 			<div class="brandline">
-				<BrandMark class="brand-bull" size={44} />
+				<BrandMark class="brand-bull" size={36} />
 				<div class="brand-copy">
 					<BrandWordmark />
 				</div>

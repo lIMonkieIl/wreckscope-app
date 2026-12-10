@@ -18,6 +18,8 @@ func (a *App) AttachUI(wails *application.App, win *application.WebviewWindow) {
 	a.mainWindow = win
 	a.uiMu.Unlock()
 
+	a.wireWindowGeometry(win)
+
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		a.onWindowClosing(e)
 	})
@@ -51,6 +53,7 @@ func (a *App) onWindowClosing(e *application.WindowEvent) {
 		a.hideToTray()
 		return
 	}
+	a.flushWindowBounds()
 	a.destroyTray()
 	a.StopBackground()
 }
@@ -123,6 +126,7 @@ func (a *App) destroyTray() {
 }
 
 func (a *App) quitFromTray() {
+	a.flushWindowBounds()
 	a.quitting.Store(true)
 	a.destroyTray()
 	a.StopBackground()

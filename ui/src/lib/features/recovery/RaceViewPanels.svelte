@@ -40,7 +40,7 @@
 	} = $props();
 </script>
 
-<section class="race-panel card p-4 leaderboard-panel">
+<section class="race-panel card p-3 leaderboard-panel">
 	<h2 class="panel-title">
 		{#if compactLayout}
 			<button
@@ -160,7 +160,7 @@
 		</table>
 	</div>
 </section>
-<aside class="race-panel card p-4 session-panel">
+<aside class="race-panel card p-3 session-panel">
 	<h2 class="panel-title">
 		{#if compactLayout}
 			<button

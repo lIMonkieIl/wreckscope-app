@@ -59,12 +59,9 @@ func main() {
 		log.Printf("Updater: %v", err)
 	}
 
-	win := wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
+	placement, hadSaved := app.LoadSavedWindowBounds()
+	winOpts := application.WebviewWindowOptions{
 		Title:            "WreckScope",
-		Width:            1280,
-		Height:           800,
-		MinWidth:         900,
-		MinHeight:        600,
 		Frameless:        true,
 		BackgroundColour: application.NewRGB(27, 38, 54),
 		URL:              "/",
@@ -72,7 +69,10 @@ func main() {
 			// Lets app-region / --wails-draggable title-bar chrome behave natively.
 			NonClientRegionSupport: true,
 		},
-	})
+	}
+	// Size/position via options only — SetPosition before Run is a no-op / can deadlock.
+	app.ApplyWindowPlacement(&winOpts, wailsApp, placement, hadSaved)
+	win := wailsApp.Window.NewWithOptions(winOpts)
 	service.AttachUI(wailsApp, win)
 
 	if err := wailsApp.Run(); err != nil {
