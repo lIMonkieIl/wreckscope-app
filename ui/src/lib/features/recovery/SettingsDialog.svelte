@@ -113,10 +113,10 @@
 	let drag: { id: number; y: number } | undefined;
 	let suppressClick = false;
 
-	/** New/Testing only (never Dev). Config is no longer marked New. */
+	/** New / Testing / Beta (never Dev). Config is no longer marked New. */
 	const tryFeatureCount = $derived.by(() => {
-		let n = 1; // Draw track outline — Testing
-		n += 1; // Track colour — New
+		let n = 1; // Draw track outline — Beta
+		n += 1; // Track outline colour — Beta
 		if (desktopBridge) n += 1; // Hide to tray — New
 		return n;
 	});
@@ -167,10 +167,10 @@
 	<Dialog.Trigger
 		class="btn-icon preset-ghost relative"
 		aria-label={tryFeatureCount > 0
-			? `Settings, ${tryFeatureCount} new or try features`
+			? `Settings, ${tryFeatureCount} new, testing, or beta features`
 			: 'Settings'}
 		title={tryFeatureCount > 0
-			? `Settings · ${tryFeatureCount} new / try`
+			? `Settings · ${tryFeatureCount} new / testing / beta`
 			: 'Settings'}
 	>
 		<ControlIcon name="settings" />
@@ -440,7 +440,7 @@
 									<div class="space-y-1">
 										<SettingSwitch
 											label="Draw track outline"
-											maturity="testing"
+											maturity="beta"
 											description="Learned track outline from telemetry, saved per track."
 											checked={!!liveSettings.drawTrackOutline}
 											onChange={(v) => onPatchSettings({ drawTrackOutline: v })}
@@ -452,7 +452,7 @@
 												<span class="truncate text-sm leading-none font-semibold"
 													>Track outline colour</span
 												>
-												<SettingMaturityBadge maturity="new" />
+												<SettingMaturityBadge maturity="beta" />
 											</div>
 											<input
 												class="h-8 w-10 cursor-pointer rounded-base border border-surface-300-700 bg-transparent p-0.5"

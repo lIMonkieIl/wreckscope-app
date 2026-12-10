@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync"
+	"time"
 )
 
 const (
@@ -70,12 +72,25 @@ func DataDir() (string, error) {
 
 func dataDir() (string, error) { return DataDir() }
 
+var (
+	dataDirBytesCached int64
+	dataDirBytesAt     time.Time
+	dataDirBytesMu     sync.Mutex
+)
+
 // DataDirBytes returns total on-disk bytes under %AppData%\WreckScope\
 // (settings, caches/webview, wreckscope.db, updates — everything).
+// Call only from Settings open (or explicit UI) — never the live snapshot path.
+// Cached ~5 minutes so repeat opens stay cheap.
 func DataDirBytes() int64 {
+	dataDirBytesMu.Lock()
+	defer dataDirBytesMu.Unlock()
+	if !dataDirBytesAt.IsZero() && time.Since(dataDirBytesAt) < 5*time.Minute {
+		return dataDirBytesCached
+	}
 	dir, err := DataDir()
 	if err != nil {
-		return 0
+		return dataDirBytesCached
 	}
 	var total int64
 	_ = filepath.Walk(dir, func(_ string, info os.FileInfo, err error) error {
@@ -85,6 +100,8 @@ func DataDirBytes() int64 {
 		total += info.Size()
 		return nil
 	})
+	dataDirBytesCached = total
+	dataDirBytesAt = time.Now()
 	return total
 }
 

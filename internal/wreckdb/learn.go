@@ -1,6 +1,7 @@
 package wreckdb
 
 import (
+	"io/fs"
 	"math"
 	"strings"
 	"sync"
@@ -8,10 +9,14 @@ import (
 )
 
 const (
-	minSpeed        = 3.0 // km/h
+	// Pile-ups / crashed cars crawl and paint blobs — require real driving speed.
+	minSpeed        = 14.0 // km/h
+	minMoveMetres   = 1.6  // reject stuck micro-moves between samples
 	recentHitWeight = 2
 	// Reject samples whose heading fights the bin's established direction.
 	maxHeadingDelta = 2.0 // ~115°
+	// At junctions / stall paths, keep paint on the stroke — not ear interiors.
+	junctionLateral = 7.0
 )
 
 // Sample is one competitor sample for progress-binned learning.
@@ -24,6 +29,8 @@ type Sample struct {
 	HasProgress bool
 	Heading     float64 // radians, XZ plane
 	HasHeading  bool
+	Inverted    bool // roof / upside-down
+	TiltDeg     float64
 	Slot        int
 	Updated     time.Time
 }
@@ -51,6 +58,7 @@ type Learner struct {
 	epochArmed    bool
 	revision      uint64
 	dirtyDB       bool
+	binsDirty     bool
 	pushRibbon    bool
 	lastFlush     time.Time
 	lastPush      time.Time
@@ -58,6 +66,14 @@ type Learner struct {
 	flushEvery    time.Duration
 	rebuildEvery  time.Duration
 	lastSlotXZ    map[int][2]float64
+	lastSlotBin   map[int]int
+	// Spatial trail consensus — survives progress stalls/repeats on any WF2 layout.
+	trail     map[cellKey]*trailCell
+	trailEdge map[edgeKey]int
+	// Soft prior from game track preview PNG (telemetry thickens along skeleton).
+	priorFS  fs.FS
+	priorDir string
+	prior    *priorSkeleton
 }
 
 // NewLearner wraps an open DB (db may be nil → memory-only).
@@ -65,9 +81,12 @@ func NewLearner(db *DB) *Learner {
 	return &Learner{
 		db:           db,
 		bins:         make([]binState, binCount),
-		flushEvery:   5 * time.Second,
-		rebuildEvery: 1500 * time.Millisecond,
+		flushEvery:   20 * time.Second,
+		rebuildEvery: 2500 * time.Millisecond,
 		lastSlotXZ:   map[int][2]float64{},
+		lastSlotBin:  map[int]int{},
+		trail:        map[cellKey]*trailCell{},
+		trailEdge:    map[edgeKey]int{},
 	}
 }
 
@@ -96,7 +115,12 @@ func (l *Learner) occupiedBins() int {
 }
 
 func (l *Learner) rebuildLocked() {
-	l.ribbons = buildRibbons(l.bins, l.sessionCount)
+	l.ensurePriorFitLocked()
+	var priorPts []RibbonPoint
+	if l.prior != nil && l.prior.fitted {
+		priorPts = l.prior.Pts
+	}
+	l.ribbons = buildRibbons(l.bins, l.sessionCount, l.trail, l.trailEdge, priorPts)
 }
 
 // SetTrack switches the active track, loading persisted bins. Clear→rebuild on improve.
@@ -123,6 +147,10 @@ func (l *Learner) SetTrack(trackID, trackName string) {
 	l.epochArmed = false
 	l.pushRibbon = true
 	l.lastSlotXZ = map[int][2]float64{}
+	l.lastSlotBin = map[int]int{}
+	l.trail = map[cellKey]*trailCell{}
+	l.trailEdge = map[edgeKey]int{}
+	l.loadPriorLocked(trackID)
 	if l.db != nil {
 		if meta, err := l.db.LoadTrack(trackID); err == nil {
 			if meta.SessionCount > 0 {
@@ -141,6 +169,7 @@ func (l *Learner) SetTrack(trackID, trackName string) {
 					X: b.X, Y: b.Y, Z: b.Z,
 					Heading: b.Heading, Hits: b.Hits, LastHit: b.LastHit,
 					HasHead: true, occupied: true,
+					Path: append([]RibbonPoint(nil), b.Path...),
 				}
 			}
 		}
@@ -198,7 +227,11 @@ func (l *Learner) Ingest(samples []Sample, now time.Time) {
 	changed := false
 	nowUnix := now.Unix()
 	for _, s := range samples {
-		if !s.Racing || !s.OnTrack || s.Speed <= minSpeed {
+		if !s.Racing || !s.OnTrack || s.Speed < minSpeed {
+			continue
+		}
+		// Roof / heavy tilt — wrecked paint, not racing line.
+		if s.Inverted || s.TiltDeg >= 55 {
 			continue
 		}
 		if !s.Updated.IsZero() && now.Sub(s.Updated) > 2*time.Second {
@@ -206,60 +239,66 @@ func (l *Learner) Ingest(samples []Sample, now time.Time) {
 		}
 		heading := s.Heading
 		hasHead := s.HasHeading
+		var prevXZ *[2]float64
+		moved := 0.0
 		if prev, ok := l.lastSlotXZ[s.Slot]; ok {
 			dx, dz := s.X-prev[0], s.Z-prev[1]
-			if math.Hypot(dx, dz) >= 0.75 {
+			moved = math.Hypot(dx, dz)
+			if moved >= 0.75 {
 				heading = math.Atan2(dx, dz)
 				hasHead = true
 			}
+			prevCopy := prev
+			prevXZ = &prevCopy
 		}
-		l.lastSlotXZ[s.Slot] = [2]float64{s.X, s.Z}
+		// Stuck / pile-up micro-moves: update pose memory only, never paint.
+		if prevXZ != nil && moved < minMoveMetres {
+			l.lastSlotXZ[s.Slot] = [2]float64{s.X, s.Z}
+			continue
+		}
+		// Trail graph is optional topology aid — never mark bins dirty (was thrashing rebuilds).
+		_ = reinforceTrail(l.trail, l.trailEdge, prevXZ, s.X, s.Y, s.Z, s.Progress, s.HasProgress, nowUnix)
 
 		if !s.HasProgress {
+			l.lastSlotXZ[s.Slot] = [2]float64{s.X, s.Z}
 			continue
 		}
 		bi := progressBin(s.Progress)
-		b := l.bins[bi]
-		if b.occupied && b.HasHead && hasHead {
-			if angleDelta(b.Heading, heading) > maxHeadingDelta {
-				continue
+		stall := false
+		if prevBin, ok := l.lastSlotBin[s.Slot]; ok {
+			// Progress jumps through hairpins: seed skipped bins along this car's path.
+			if bridgeSkippedBins(l.bins, prevBin, bi, s, heading, hasHead, nowUnix) {
+				changed = true
+			}
+			// Same progress bin but car still moving → out-and-back / hairpin stall.
+			if prevBin == bi {
+				if prev, okXZ := l.lastSlotXZ[s.Slot]; okXZ {
+					if math.Hypot(s.X-prev[0], s.Z-prev[1]) >= stallPathStep*0.55 {
+						stall = true
+					}
+				}
 			}
 		}
-		w := float64(recentHitWeight)
-		if !b.occupied {
-			l.bins[bi] = binState{
-				X: s.X, Y: s.Y, Z: s.Z,
-				Heading: heading, HasHead: hasHead,
-				Hits: recentHitWeight, LastHit: nowUnix, occupied: true,
-			}
+		l.lastSlotBin[s.Slot] = bi
+		l.lastSlotXZ[s.Slot] = [2]float64{s.X, s.Z}
+		if absorbSample(&l.bins[bi], s.X, s.Y, s.Z, heading, hasHead, nowUnix, stall) {
 			changed = true
-			continue
 		}
-		total := float64(b.Hits) + w
-		b.X = (b.X*float64(b.Hits) + s.X*w) / total
-		b.Y = (b.Y*float64(b.Hits) + s.Y*w) / total
-		b.Z = (b.Z*float64(b.Hits) + s.Z*w) / total
-		b.Hits += recentHitWeight
-		b.LastHit = nowUnix
-		if hasHead {
-			b.Heading, b.HasHead = blendHeading(b.Heading, b.HasHead, heading, w)
-		}
-		l.bins[bi] = b
-		changed = true
 	}
 
-	rebuild := changed || l.lastRebuild.IsZero() || now.Sub(l.lastRebuild) >= l.rebuildEvery
-	if rebuild {
+	if changed {
+		l.dirtyDB = true
+		l.binsDirty = true
+	}
+	// Debounce expensive ribbon rebuild — never on every telemetry frame.
+	// rebuildEvery<=0 forces rebuild whenever dirty (tests).
+	due := l.binsDirty && (l.rebuildEvery <= 0 || l.lastRebuild.IsZero() || now.Sub(l.lastRebuild) >= l.rebuildEvery)
+	if due {
 		l.rebuildLocked()
 		l.lastRebuild = now
-		if changed {
-			l.revision++
-			l.dirtyDB = true
-			l.pushRibbon = true
-		} else if len(l.ribbons) > 0 {
-			l.pushRibbon = true
-			l.revision++
-		}
+		l.binsDirty = false
+		l.revision++
+		l.pushRibbon = true
 	}
 	if l.dirtyDB && (l.lastFlush.IsZero() || now.Sub(l.lastFlush) >= l.flushEvery) {
 		_ = l.flushLocked()
@@ -281,7 +320,14 @@ func (l *Learner) flushLocked() error {
 		l.dirtyDB = false
 		return nil
 	}
-	l.rebuildLocked()
+	// Persist bins only — do not rebuild ribbons here (debounced on ingest).
+	if l.binsDirty {
+		l.rebuildLocked()
+		l.binsDirty = false
+		l.lastRebuild = time.Now()
+		l.revision++
+		l.pushRibbon = true
+	}
 	bins := make([]BinRecord, 0, binCount)
 	for i, b := range l.bins {
 		if !b.occupied || b.Hits < 1 {
@@ -290,6 +336,7 @@ func (l *Learner) flushLocked() error {
 		bins = append(bins, BinRecord{
 			Bin: i, X: b.X, Y: b.Y, Z: b.Z,
 			Hits: b.Hits, Heading: b.Heading, LastHit: b.LastHit,
+			Path: append([]RibbonPoint(nil), b.Path...),
 		})
 	}
 	// Cells cleared — ribbon polygons are derived live; bins are durable.
@@ -315,10 +362,7 @@ func (l *Learner) Snapshot() Info {
 		BinCount:     l.occupiedBins(),
 		SessionCount: l.sessionCount,
 	}
-	if !l.pushRibbon && len(l.ribbons) > 0 &&
-		(l.lastPush.IsZero() || time.Since(l.lastPush) >= 30*time.Second) {
-		l.pushRibbon = true
-	}
+	// Do not periodically re-push ribbons — that forced UI rebuilds and JSON bloat.
 	if l.pushRibbon {
 		info.Ribbons = make([]RibbonPath, len(l.ribbons))
 		for i, r := range l.ribbons {
@@ -336,4 +380,134 @@ func (l *Learner) Snapshot() Info {
 
 func trimID(s string) string {
 	return strings.TrimSpace(s)
+}
+
+// absorbSample merges one world sample into a progress bin with heading + lateral gates.
+// stall=true: same lapProgress bin while still moving (hairpin) — extend path, allow turning.
+func absorbSample(b *binState, x, y, z, heading float64, hasHead bool, nowUnix int64, stall bool) bool {
+	if b.occupied && b.HasHead && hasHead && !stall {
+		if angleDelta(b.Heading, heading) > maxHeadingDelta {
+			return false
+		}
+	}
+	if b.occupied && b.HasHead && b.Hits >= 4 && !stall {
+		if lateralOffset(b.X, b.Z, b.Heading, x, z) > maxLateralForHits(b.Hits) {
+			return false
+		}
+	}
+	// Junction / ear: thicken along the stroke or extend the tip — never fill interiors.
+	if b.occupied && len(b.Path) >= 2 {
+		dPoly := distToPolylineXZ(b.Path, x, z)
+		last := b.Path[len(b.Path)-1]
+		dEnd := math.Hypot(last.X-x, last.Z-z)
+		tipReach := stallPathStep * 1.55
+		if tipReach < junctionLateral {
+			tipReach = junctionLateral
+		}
+		if dPoly > junctionLateral && dEnd > tipReach {
+			return false
+		}
+	}
+	if !b.occupied {
+		*b = binState{
+			X: x, Y: y, Z: z,
+			Heading: heading, HasHead: hasHead,
+			Hits: recentHitWeight, LastHit: nowUnix, occupied: true,
+		}
+		return true
+	}
+
+	dist := math.Hypot(x-b.X, z-b.Z)
+	if stall || dist >= stallPathStep {
+		appendStallPath(b, x, y, z)
+	}
+
+	// Weak centroid pull when spatially far so the chord doesn't erase the loop.
+	w := float64(recentHitWeight)
+	if dist >= stallPathStep || stall {
+		w = 0.35
+	}
+	total := float64(b.Hits) + w
+	b.X = (b.X*float64(b.Hits) + x*w) / total
+	b.Y = (b.Y*float64(b.Hits) + y*w) / total
+	b.Z = (b.Z*float64(b.Hits) + z*w) / total
+	b.Hits += recentHitWeight
+	b.LastHit = nowUnix
+	if hasHead {
+		if stall {
+			b.Heading, b.HasHead = blendHeading(b.Heading, b.HasHead, heading, w*2)
+		} else {
+			b.Heading, b.HasHead = blendHeading(b.Heading, b.HasHead, heading, w)
+		}
+	}
+	return true
+}
+
+func distToPolylineXZ(path []RibbonPoint, x, z float64) float64 {
+	if len(path) == 0 {
+		return math.MaxFloat64
+	}
+	if len(path) == 1 {
+		return math.Hypot(path[0].X-x, path[0].Z-z)
+	}
+	best := math.MaxFloat64
+	for i := 0; i < len(path)-1; i++ {
+		d := distToSegmentXZ(path[i].X, path[i].Z, path[i+1].X, path[i+1].Z, x, z)
+		if d < best {
+			best = d
+		}
+	}
+	return best
+}
+
+func distToSegmentXZ(ax, az, bx, bz, px, pz float64) float64 {
+	dx, dz := bx-ax, bz-az
+	len2 := dx*dx + dz*dz
+	if len2 < 1e-9 {
+		return math.Hypot(px-ax, pz-az)
+	}
+	t := ((px-ax)*dx + (pz-az)*dz) / len2
+	if t < 0 {
+		t = 0
+	} else if t > 1 {
+		t = 1
+	}
+	return math.Hypot(px-(ax+t*dx), pz-(az+t*dz))
+}
+
+// bridgeSkippedBins fills short progress gaps when a car jumps bins (hairpin / stall telemetry).
+func bridgeSkippedBins(bins []binState, from, to int, s Sample, heading float64, hasHead bool, nowUnix int64) bool {
+	if from < 0 || to < 0 || from >= binCount || to >= binCount || from == to {
+		return false
+	}
+	// Forward along progress (including wrap near S/F).
+	delta := to - from
+	if delta < 0 {
+		delta += binCount
+	}
+	if delta <= 1 || delta > maxHoleBridge {
+		return false
+	}
+	// Lerp from previous bin center toward this sample through skipped progress bins.
+	if !bins[from].occupied {
+		return false
+	}
+	ax, ay, az := bins[from].X, bins[from].Y, bins[from].Z
+	changed := false
+	for step := 1; step < delta; step++ {
+		i := (from + step) % binCount
+		t := float64(step) / float64(delta)
+		x := ax*(1-t) + s.X*t
+		y := ay*(1-t) + s.Y*t
+		z := az*(1-t) + s.Z*t
+		h := heading
+		hh := hasHead
+		if bins[from].HasHead && hasHead {
+			h, hh = blendHeading(bins[from].Heading, true, heading, float64(step))
+		}
+		if absorbSample(&bins[i], x, y, z, h, hh, nowUnix, false) {
+			changed = true
+		}
+	}
+	return changed
 }

@@ -7,7 +7,8 @@ type TrackLearn struct {
 	Revision     uint64            `json:"revision"`
 	BinCount     int               `json:"binCount"`
 	SessionCount int               `json:"sessionCount,omitempty"`
-	DataDirBytes int64             `json:"dataDirBytes"`
+	// Deprecated on live snapshots — Settings calls App.DataDirBytes instead.
+	DataDirBytes int64 `json:"dataDirBytes,omitempty"`
 	Ribbons      []TrackLearnRibbon `json:"ribbons,omitempty"`
 }
 

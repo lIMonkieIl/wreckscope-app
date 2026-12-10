@@ -3,6 +3,7 @@ package wreckdb
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,7 +16,7 @@ import (
 
 const (
 	fileName = "wreckscope.db"
-	schemaV  = "3"
+	schemaV  = "4"
 )
 
 // Cell is one learned footprint cell (world units / CellSize).
@@ -114,6 +115,7 @@ func (d *DB) migrate() error {
 			hits INTEGER NOT NULL DEFAULT 1,
 			heading REAL NOT NULL DEFAULT 0,
 			last_hit INTEGER NOT NULL DEFAULT 0,
+			path_json TEXT NOT NULL DEFAULT '',
 			PRIMARY KEY (track_id, bin)
 		)`,
 		// Room for session replay without a second rewrite (unused in WR-73 v1).
@@ -140,11 +142,12 @@ func (d *DB) migrate() error {
 			return fmt.Errorf("migrate: %w", err)
 		}
 	}
-	// Additive columns for DBs created at schema v1.
+	// Additive columns for DBs created at earlier schema versions.
 	for _, alter := range []string{
 		`ALTER TABLE tracks ADD COLUMN session_count INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE track_cells ADD COLUMN hits INTEGER NOT NULL DEFAULT 1`,
 		`ALTER TABLE track_cells ADD COLUMN last_hit INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE track_bins ADD COLUMN path_json TEXT NOT NULL DEFAULT ''`,
 	} {
 		_, _ = d.sql.Exec(alter) // ignore "duplicate column"
 	}
@@ -235,6 +238,29 @@ type BinRecord struct {
 	Hits    int
 	Heading float64
 	LastHit int64
+	Path    []RibbonPoint // stall-path waypoints (hairpins); empty when progress advances evenly
+}
+
+func encodeBinPath(path []RibbonPoint) string {
+	if len(path) < 2 {
+		return ""
+	}
+	raw, err := json.Marshal(path)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
+
+func decodeBinPath(raw string) []RibbonPoint {
+	if raw == "" {
+		return nil
+	}
+	var path []RibbonPoint
+	if err := json.Unmarshal([]byte(raw), &path); err != nil || len(path) < 2 {
+		return nil
+	}
+	return path
 }
 
 // LoadBins returns progress bins for trackID.
@@ -243,19 +269,38 @@ func (d *DB) LoadBins(trackID string) ([]BinRecord, error) {
 		return nil, nil
 	}
 	rows, err := d.sql.Query(
-		`SELECT bin, x, y, z, hits, heading, last_hit FROM track_bins WHERE track_id = ?`,
+		`SELECT bin, x, y, z, hits, heading, last_hit, path_json FROM track_bins WHERE track_id = ?`,
 		trackID,
 	)
 	if err != nil {
-		return nil, err
+		// Pre-v4 DBs may lack path_json briefly before migrate — fall back.
+		rows, err = d.sql.Query(
+			`SELECT bin, x, y, z, hits, heading, last_hit FROM track_bins WHERE track_id = ?`,
+			trackID,
+		)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		out := make([]BinRecord, 0, 192)
+		for rows.Next() {
+			var b BinRecord
+			if err := rows.Scan(&b.Bin, &b.X, &b.Y, &b.Z, &b.Hits, &b.Heading, &b.LastHit); err != nil {
+				return nil, err
+			}
+			out = append(out, b)
+		}
+		return out, rows.Err()
 	}
 	defer rows.Close()
 	out := make([]BinRecord, 0, 192)
 	for rows.Next() {
 		var b BinRecord
-		if err := rows.Scan(&b.Bin, &b.X, &b.Y, &b.Z, &b.Hits, &b.Heading, &b.LastHit); err != nil {
+		var pathJSON string
+		if err := rows.Scan(&b.Bin, &b.X, &b.Y, &b.Z, &b.Hits, &b.Heading, &b.LastHit, &pathJSON); err != nil {
 			return nil, err
 		}
+		b.Path = decodeBinPath(pathJSON)
 		out = append(out, b)
 	}
 	return out, rows.Err()
@@ -296,7 +341,7 @@ func (d *DB) ReplaceTrackGeometry(trackID, trackName string, bins []BinRecord, c
 
 	if len(bins) > 0 {
 		stmt, err := tx.Prepare(
-			`INSERT INTO track_bins(track_id, bin, x, y, z, hits, heading, last_hit) VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO track_bins(track_id, bin, x, y, z, hits, heading, last_hit, path_json) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		)
 		if err != nil {
 			return err
@@ -306,7 +351,7 @@ func (d *DB) ReplaceTrackGeometry(trackID, trackName string, bins []BinRecord, c
 			if hits < 1 {
 				hits = 1
 			}
-			if _, err := stmt.Exec(trackID, b.Bin, b.X, b.Y, b.Z, hits, b.Heading, b.LastHit); err != nil {
+			if _, err := stmt.Exec(trackID, b.Bin, b.X, b.Y, b.Z, hits, b.Heading, b.LastHit, encodeBinPath(b.Path)); err != nil {
 				stmt.Close()
 				return err
 			}

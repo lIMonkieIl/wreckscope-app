@@ -1,29 +1,6 @@
 type Pt = { x: number; z: number };
 type WorldPt = { x: number; y?: number; z: number };
 
-function densifyOpen(points: Pt[]): Pt[] {
-	if (points.length < 2) return points;
-	const out: Pt[] = [];
-	for (let i = 0; i < points.length - 1; i++) {
-		const a = points[i];
-		const b = points[i + 1];
-		out.push(a, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 });
-	}
-	out.push(points[points.length - 1]);
-	return out;
-}
-
-function densifyClosed(points: Pt[]): Pt[] {
-	if (points.length < 3) return points;
-	const out: Pt[] = [];
-	for (let i = 0; i < points.length; i++) {
-		const a = points[i];
-		const b = points[(i + 1) % points.length];
-		out.push(a, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 });
-	}
-	return out;
-}
-
 /** Chaikin on an open polyline (keeps endpoints). */
 function chaikinOpen(points: Pt[], rounds = 3): Pt[] {
 	let pts = points;
@@ -68,6 +45,19 @@ function toPts(ring: ReadonlyArray<WorldPt>, projectDepth: (p: WorldPt) => numbe
 	return ring.map((p) => ({ x: p.x, z: projectDepth(p) }));
 }
 
+/** Drop near-duplicate samples so Chaikin doesn't feather micro-noise. */
+function decimate(pts: Pt[], minDist: number): Pt[] {
+	if (pts.length < 3) return pts;
+	const out: Pt[] = [pts[0]];
+	for (let i = 1; i < pts.length - 1; i++) {
+		const prev = out[out.length - 1];
+		const p = pts[i];
+		if (Math.hypot(p.x - prev.x, p.z - prev.z) >= minDist) out.push(p);
+	}
+	out.push(pts[pts.length - 1]);
+	return out;
+}
+
 function linePath(pts: Pt[], closed: boolean): string {
 	if (pts.length < 2) return '';
 	let d = 'M' + pts[0].x.toFixed(2) + ',' + pts[0].z.toFixed(2);
@@ -85,15 +75,15 @@ export function ribbonCenterlinePath(
 	closed = false,
 ): string {
 	if (points.length < 2) return '';
-	let pts = toPts(points, projectDepth);
+	let pts = decimate(toPts(points, projectDepth), 1.25);
 	// Drop duplicate close point before closed Chaikin (stitch already appended).
 	if (closed && pts.length > 2) {
 		const a = pts[0];
 		const b = pts[pts.length - 1];
 		if (Math.hypot(a.x - b.x, a.z - b.z) < 0.05) pts = pts.slice(0, -1);
-		pts = chaikinClosed(densifyClosed(pts), 3);
+		pts = chaikinClosed(pts, 3);
 	} else {
-		pts = chaikinOpen(densifyOpen(pts), 3);
+		pts = chaikinOpen(pts, 3);
 	}
 	return linePath(pts, closed);
 }

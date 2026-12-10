@@ -165,3 +165,11 @@ export async function setUrgentBadge(count: number) {
 	const app = await loadApp();
 	await app.SetUrgentBadge(count);
 }
+
+/** %AppData%\\WreckScope size — Settings only (backend caches ~5 min). Never on snapshot path. */
+export async function fetchDataDirBytes(): Promise<number> {
+	if (!(await useDesktopBridge())) return 0;
+	const app = await loadApp();
+	const n = await app.DataDirBytes();
+	return typeof n === 'number' && Number.isFinite(n) ? n : 0;
+}

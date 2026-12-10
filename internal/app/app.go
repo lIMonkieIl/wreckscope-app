@@ -77,7 +77,8 @@ type App struct {
 	urgentCount int
 
 	// Persistent track auto-learn (WR-73) → %AppData%\WreckScope\wreckscope.db
-	trackLearn *wreckdb.Learner
+	trackLearn      *wreckdb.Learner
+	lastLearnIngest time.Time
 }
 
 func New(assets embed.FS) *App {

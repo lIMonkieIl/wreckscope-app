@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import {
+		fetchDataDirBytes,
 		getPhoneAccess,
 		saveDetectionSettings,
 		setLanEnabled,
@@ -170,6 +171,8 @@
 	}
 	let settingsOpen = $state(false),
 		phoneOpen = $state(false);
+	/** AppData size — loaded only when Settings opens (not live telemetry). */
+	let dataDirBytes = $state(0);
 	let streamReady = $state(false);
 	/** Reactive: Windows injects `_wails` after first paint; chrome.webview is early. */
 	let desktopBridge = $state(hasDesktopBridge());
@@ -761,6 +764,18 @@
 		}
 	}
 
+	async function refreshDataDirBytes() {
+		if (!desktopBridge) {
+			dataDirBytes = 0;
+			return;
+		}
+		try {
+			dataDirBytes = await fetchDataDirBytes();
+		} catch {
+			/* keep last known */
+		}
+	}
+
 	async function editSettings(open: boolean) {
 		if (!open) {
 			// User finished / dismissed first-run (or normal Settings).
@@ -775,6 +790,7 @@
 		configNotice = '';
 		configPath = snapshot.settings.telemetryConfigPath || configPath;
 		void loadConfigSection();
+		void refreshDataDirBytes();
 	}
 
 	$effect(() => {
@@ -789,6 +805,7 @@
 				configSectionEl?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 			});
 			void loadConfigSection();
+			void refreshDataDirBytes();
 		}
 	});
 	let appearanceChanged = $derived(
@@ -1333,7 +1350,7 @@
 			onResetDashboard={resetDashboardSettings}
 			onResetDetection={resetDetectionSettings}
 			onToggleDemo={(enabled) => void toggleDemo(enabled)}
-			dataDirBytes={snapshot.trackLearn?.dataDirBytes ?? 0}
+			{dataDirBytes}
 			bind:configSectionEl
 		/>
 	{/snippet}

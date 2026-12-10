@@ -339,7 +339,11 @@ export interface TrackLearn {
     "revision": number;
     "binCount": number;
     "sessionCount"?: number;
-    "dataDirBytes": number;
+
+    /**
+     * Deprecated on live snapshots — Settings calls App.DataDirBytes instead.
+     */
+    "dataDirBytes"?: number;
     "ribbons"?: TrackLearnRibbon[] | null;
 }
 

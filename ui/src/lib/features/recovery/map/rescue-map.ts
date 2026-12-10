@@ -413,28 +413,17 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			if (trackRibbons.length && latest?.settings.drawTrackOutline) {
 				const colour =
 					(latest.settings.trackColour || '').trim() || 'var(--map-label)';
-				// Solid single ribbon via thick round stroke (no parallel stringy edges).
+				// Single clean centerline — solid opacity, tight width, round joins.
 				for (const ribbon of trackRibbons) {
 					const d = ribbonCenterlinePath(ribbon.points, depth, ribbon.closed);
 					if (!d) continue;
-					const w = Math.max(3, ribbon.width || 9);
+					const w = Math.max(1.8, Math.min(ribbon.width || 3.5, 3.8));
 					learnLayer.append(
 						node('path', {
 							d,
 							fill: 'none',
 							stroke: colour,
-							'stroke-opacity': '0.22',
-							'stroke-width': String(w * 1.12),
-							'stroke-linejoin': 'round',
-							'stroke-linecap': 'round',
-						}),
-					);
-					learnLayer.append(
-						node('path', {
-							d,
-							fill: 'none',
-							stroke: colour,
-							'stroke-opacity': '0.5',
+							'stroke-opacity': '0.88',
 							'stroke-width': String(w),
 							'stroke-linejoin': 'round',
 							'stroke-linecap': 'round',
