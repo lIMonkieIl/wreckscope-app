@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"wreckscope/internal/settings"
 )
 
 func TestToggleMedicAssignNoCap(t *testing.T) {
@@ -90,5 +92,56 @@ func TestMedicLastSeenUpdatesInSnapshot(t *testing.T) {
 	}
 	if !e.MedicsDirty() {
 		t.Fatal("expected dirty after lastSeen touch")
+	}
+}
+
+func TestAlwaysMedicRemapsWithoutUserRoster(t *testing.T) {
+	if len(AlwaysMedicList) == 0 || AlwaysMedicList[0].Name == "" {
+		t.Fatal("expected built-in always-medic")
+	}
+	name := AlwaysMedicList[0].Name
+	e := New()
+	_ = e.MarkPacket(0, true, 1000, 5000)
+	e.UpdateInfo(5, name, "car1", "", false)
+	if got := e.Medics(); !reflect.DeepEqual(got, []int{5}) {
+		t.Fatalf("built-in slot: %v", got)
+	}
+	if len(e.Settings().Medics) != 0 {
+		t.Fatalf("must not persist built-in: %+v", e.Settings().Medics)
+	}
+	_ = e.MarkPacket(0, true, 100, 100)
+	if got := e.Medics(); len(got) != 0 {
+		t.Fatalf("no slots until names return: %v", got)
+	}
+	e.UpdateInfo(12, name, "car1", "", false)
+	if got := e.Medics(); !reflect.DeepEqual(got, []int{12}) {
+		t.Fatalf("remapped built-in: %v", got)
+	}
+	snap := e.Snapshot()
+	if len(snap.AlwaysMedics) == 0 || snap.AlwaysMedics[0].Name != name || snap.AlwaysMedics[0].Why == "" {
+		t.Fatalf("snapshot alwaysMedics=%+v", snap.AlwaysMedics)
+	}
+}
+
+func TestAlwaysMedicToggleDoesNotWipeOrPersist(t *testing.T) {
+	name := AlwaysMedicList[0].Name
+	e := New()
+	e.UpdateInfo(2, name, "car1", "", false)
+	if got := e.ToggleMedic(2); !reflect.DeepEqual(got, []int{2}) {
+		t.Fatalf("toggle built-in still medic: %v", got)
+	}
+	if len(e.Settings().Medics) != 0 {
+		t.Fatalf("roster=%+v", e.Settings().Medics)
+	}
+	// Stale user-roster copy of a built-in name is cleaned on toggle.
+	e.settings.Medics = []settings.Medic{{Name: name, MarkedAt: "2026-01-01T00:00:00Z"}}
+	if got := e.ToggleMedic(2); !reflect.DeepEqual(got, []int{2}) {
+		t.Fatalf("still medic after cleanup: %v", got)
+	}
+	if len(e.Settings().Medics) != 0 {
+		t.Fatalf("cleaned roster=%+v", e.Settings().Medics)
+	}
+	if got := e.UnmarkMedic(name); !reflect.DeepEqual(got, []int{2}) {
+		t.Fatalf("unmark cannot clear built-in: %v", got)
 	}
 }

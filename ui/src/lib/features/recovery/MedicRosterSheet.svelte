@@ -1,17 +1,24 @@
 <script lang="ts">
 	import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
 	import ControlIcon from '#lib/components/ControlIcon.svelte';
-	import type { MedicEntry } from './telemetry';
+	import type { AlwaysMedic, MedicEntry } from './telemetry';
 
 	let {
 		open = $bindable(false),
 		roster = [],
+		alwaysMedics = [],
 		onUnmark,
 	}: {
 		open?: boolean;
 		roster?: MedicEntry[];
+		alwaysMedics?: AlwaysMedic[];
 		onUnmark: (name: string) => void;
 	} = $props();
+
+	const alwaysNames = $derived(new Set(alwaysMedics.map((m) => m.name)));
+	/** User marks only — built-ins stay in their own section. */
+	const userRoster = $derived(roster.filter((m) => !alwaysNames.has(m.name)));
+	const badgeCount = $derived(alwaysMedics.length + userRoster.length);
 
 	// Skeleton Dialog drawer recipe (https://www.skeleton.dev/docs/svelte/framework-components/dialog#drawer).
 	// Docs use justify-start / -translate-x (left); we mirror to justify-end / translate-x (right).
@@ -81,14 +88,14 @@
 >
 	<Dialog.Trigger
 		class="btn-icon preset-ghost relative"
-		aria-label={roster.length > 0 ? `Medics, ${roster.length}` : 'Medics'}
-		title={roster.length > 0 ? `Medics · ${roster.length}` : 'Medics'}
+		aria-label={badgeCount > 0 ? `Medics, ${badgeCount}` : 'Medics'}
+		title={badgeCount > 0 ? `Medics · ${badgeCount}` : 'Medics'}
 	>
 		<ControlIcon name="medic" />
-		{#if roster.length > 0}
+		{#if badgeCount > 0}
 			<span
 				class="medic-count absolute top-0.5 right-0.5 grid min-w-3.5 place-items-center rounded-full px-0.5 text-[0.55rem] font-extrabold leading-none tabular-nums"
-				aria-hidden="true">{roster.length}</span
+				aria-hidden="true">{badgeCount}</span
 			>
 		{/if}
 	</Dialog.Trigger>
@@ -134,36 +141,71 @@
 					</Dialog.CloseTrigger>
 				</header>
 				<div
-					class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-5 py-4"
+					class="min-h-0 flex-1 space-y-5 overflow-x-hidden overflow-y-auto overscroll-contain px-5 py-4"
 				>
-					{#if roster.length === 0}
-						<p class="text-sm text-surface-700-300">
-							No medics marked. Use Mark as medic on a player in the map or standings.
-						</p>
-					{:else}
-						<ul
-							class="divide-y divide-surface-300-700/50 rounded-container border border-surface-300-700/60"
+					<section class="space-y-2" aria-labelledby="user-medics-heading">
+						<h3
+							id="user-medics-heading"
+							class="text-xs font-semibold tracking-wide text-surface-700-300 uppercase"
 						>
-							{#each roster as entry (entry.name)}
-								<li class="flex min-w-0 items-center gap-3 px-3 py-2.5">
-									<div class="min-w-0 flex-1 space-y-0.5">
-										<p class="truncate text-sm font-semibold">{entry.name}</p>
-										<p class="text-xs text-surface-700-300">
-											Marked {formatWhen(entry.markedAt)}
-											<span aria-hidden="true">·</span>
-											{formatLastSeen(entry)}
-										</p>
-									</div>
-									<button
-										type="button"
-										class="btn preset-ghost shrink-0"
-										onclick={() => onUnmark(entry.name)}
-									>
-										Unmark
-									</button>
-								</li>
-							{/each}
-						</ul>
+							Your marks
+						</h3>
+						{#if userRoster.length === 0}
+							<p class="text-sm text-surface-700-300">
+								No medics marked. Use Mark as medic on a player in the map or standings.
+							</p>
+						{:else}
+							<ul
+								class="divide-y divide-surface-300-700/50 rounded-container border border-surface-300-700/60"
+							>
+								{#each userRoster as entry (entry.name)}
+									<li class="flex min-w-0 items-center gap-3 px-3 py-2.5">
+										<div class="min-w-0 flex-1 space-y-0.5">
+											<p class="truncate text-sm font-semibold">{entry.name}</p>
+											<p class="text-xs text-surface-700-300">
+												Marked {formatWhen(entry.markedAt)}
+												<span aria-hidden="true">·</span>
+												{formatLastSeen(entry)}
+											</p>
+										</div>
+										<button
+											type="button"
+											class="btn preset-ghost shrink-0"
+											onclick={() => onUnmark(entry.name)}
+										>
+											Unmark
+										</button>
+									</li>
+								{/each}
+							</ul>
+						{/if}
+					</section>
+
+					{#if alwaysMedics.length > 0}
+						<section class="space-y-2" aria-labelledby="always-medics-heading">
+							<h3
+								id="always-medics-heading"
+								class="text-xs font-semibold tracking-wide text-surface-700-300 uppercase"
+							>
+								Always medics
+							</h3>
+							<ul
+								class="divide-y divide-surface-300-700/50 rounded-container border border-surface-300-700/60"
+							>
+								{#each alwaysMedics as entry (entry.name)}
+									<li class="flex min-w-0 items-start gap-3 px-3 py-2.5">
+										<div class="min-w-0 flex-1 space-y-0.5">
+											<p class="truncate text-sm font-semibold">{entry.name}</p>
+											<p class="text-xs text-surface-700-300">{entry.why}</p>
+										</div>
+										<span
+											class="shrink-0 pt-0.5 text-[0.65rem] font-semibold tracking-wide text-surface-700-300 uppercase"
+											>Always</span
+										>
+									</li>
+								{/each}
+							</ul>
+						</section>
 					{/if}
 				</div>
 			</Dialog.Content>

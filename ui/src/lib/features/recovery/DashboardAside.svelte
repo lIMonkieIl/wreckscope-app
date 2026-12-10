@@ -27,6 +27,7 @@
 		standings,
 		followedSlot,
 		medicSlots,
+		alwaysMedicNames,
 		carsBySlot,
 		driverStatuses,
 		onFocusIncident,
@@ -46,6 +47,7 @@
 		standings: Standing[];
 		followedSlot: number | null;
 		medicSlots: Set<number>;
+		alwaysMedicNames: Set<string>;
 		carsBySlot: Map<number, RecoveryCar>;
 		driverStatuses: string[];
 		onFocusIncident: (slot: number) => void;
@@ -158,15 +160,21 @@
 															menu().setOpen(false);
 														}}>{followedSlot === car.slot ? 'Unfollow' : 'Follow'}</button
 													>
-													<button
-														type="button"
-														class="btn justify-start"
-														onclick={() => {
-															onMarkMedic(car.slot);
-															menu().setOpen(false);
-														}}
-														>{medicSlots.has(car.slot) ? 'Unmark as medic' : 'Mark as medic'}</button
-													>
+													{#if alwaysMedicNames.has(car.name)}
+														<button type="button" class="btn justify-start" disabled
+															>Always medic</button
+														>
+													{:else}
+														<button
+															type="button"
+															class="btn justify-start"
+															onclick={() => {
+																onMarkMedic(car.slot);
+																menu().setOpen(false);
+															}}
+															>{medicSlots.has(car.slot) ? 'Unmark as medic' : 'Mark as medic'}</button
+														>
+													{/if}
 												{/snippet}
 											</Popover.Context>
 										</Popover.Content>

@@ -30,6 +30,7 @@ type Snapshot struct {
 	RaceEpoch     uint64            `json:"raceEpoch"`
 	LocalSlot     *int              `json:"localSlot,omitempty"`
 	Medics        []int             `json:"medics"` // current slots for marked players (no cap)
+	AlwaysMedics  []AlwaysMedic     `json:"alwaysMedics,omitempty"` // built-in names (not in settings)
 	Visibility    *byte             `json:"participantVisibility,omitempty"`
 	Message       string            `json:"message"`
 }
@@ -76,10 +77,10 @@ func NewWithClock(clock func() time.Time) *Engine {
 }
 
 func (e *Engine) medicNameSetLocked() map[string]struct{} {
-	if len(e.settings.Medics) == 0 {
-		return nil
+	set := alwaysMedicNameSet()
+	if set == nil {
+		set = make(map[string]struct{})
 	}
-	set := make(map[string]struct{}, len(e.settings.Medics))
 	for _, m := range e.settings.Medics {
 		if name := strings.TrimSpace(m.Name); name != "" {
 			set[name] = struct{}{}
@@ -128,13 +129,25 @@ func stampUTC(t time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
 
-// ToggleMedic assigns or clears a medic by player name for the given slot.
-// No cap; bad slots / unnamed participants ignored. Roster lives in settings.Medics.
+// ToggleMedic assigns or clears a user-marked medic by player name for the given slot.
+// Built-in always-medics stay marked; toggle never adds them to settings.Medics.
+// No cap; bad slots / unnamed participants ignored. User roster lives in settings.Medics.
 func (e *Engine) ToggleMedic(slot int) []int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	name := e.playerNameLocked(slot)
 	if name == "" {
+		return e.medicSlotsLocked()
+	}
+	// Always-medics: drop any accidental user-roster copy; never persist or clear built-in.
+	if isAlwaysMedicName(name) {
+		if i := e.medicIndexLocked(name); i >= 0 {
+			e.settings.Medics = append(e.settings.Medics[:i], e.settings.Medics[i+1:]...)
+			if len(e.settings.Medics) == 0 {
+				e.settings.Medics = nil
+			}
+			e.medicsDirty = true
+		}
 		return e.medicSlotsLocked()
 	}
 	now := stampUTC(e.clock())
@@ -155,7 +168,8 @@ func (e *Engine) ToggleMedic(slot int) []int {
 	return e.medicSlotsLocked()
 }
 
-// UnmarkMedic removes a medic by player name (Settings list / offline players).
+// UnmarkMedic removes a user-marked medic by player name (Settings list / offline players).
+// Built-in always-medics are never cleared; a matching user-roster entry is still removed.
 func (e *Engine) UnmarkMedic(name string) []int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -351,7 +365,7 @@ func (e *Engine) Snapshot() Snapshot {
 	if !e.lastPacket.IsZero() {
 		lastPacket = e.lastPacket.UTC().Format(time.RFC3339Nano)
 	}
-	s := Snapshot{Mode: e.mode, PacketCount: e.packetCount, PacketTypes: map[int]uint64{}, LastPacket: lastPacket, Settings: e.settings, SessionRacing: racing, Cars: []Car{}, Medics: e.medicSlotsLocked(), Message: e.message}
+	s := Snapshot{Mode: e.mode, PacketCount: e.packetCount, PacketTypes: map[int]uint64{}, LastPacket: lastPacket, Settings: e.settings, SessionRacing: racing, Cars: []Car{}, Medics: e.medicSlotsLocked(), AlwaysMedics: AlwaysMedics(), Message: e.message}
 	for k, v := range e.packetTypes {
 		s.PacketTypes[k] = v
 	}

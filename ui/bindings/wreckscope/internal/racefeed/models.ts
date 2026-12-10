@@ -8,6 +8,15 @@ import * as recovery$0 from "../recovery/models.js";
 // @ts-ignore: Unused imports
 import * as settings$0 from "../settings/models.js";
 
+/**
+ * AlwaysMedic is a built-in medic from always_medics.json (not stored in settings.json).
+ * Remapped to a race slot by player name; cannot be unmarked.
+ */
+export interface AlwaysMedic {
+    "name": string;
+    "why": string;
+}
+
 export type Car = recovery$0.Car;
 
 export interface CarAssists {
@@ -274,6 +283,11 @@ export interface Snapshot {
      * current slots for marked players (no cap)
      */
     "medics": number[] | null;
+
+    /**
+     * built-in names (not in settings)
+     */
+    "alwaysMedics"?: AlwaysMedic[] | null;
     "participantVisibility"?: number | null;
     "message": string;
 }

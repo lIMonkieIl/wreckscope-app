@@ -324,6 +324,8 @@
 	let feedCarCount = $derived(visibleCars.length);
 	let followedSlot = $state<number | null>(null);
 	let medicSlots = $derived(new Set(snapshot.medics ?? []));
+	let alwaysMedics = $derived(snapshot.alwaysMedics ?? []);
+	let alwaysMedicNames = $derived(new Set(alwaysMedics.map((m) => m.name)));
 	function toggleFollow(slot: number) {
 		followedSlot = followedSlot === slot ? null : slot;
 		map?.follow(followedSlot);
@@ -1257,6 +1259,7 @@
 	{#snippet chromeActions()}
 		<MedicRosterSheet
 			roster={liveSettings.medics ?? []}
+			{alwaysMedics}
 			onUnmark={(name) => void unmarkMedicByName(name)}
 		/>
 		{#if desktopBridge}
@@ -1476,6 +1479,7 @@
 				{standings}
 				{followedSlot}
 				{medicSlots}
+				{alwaysMedicNames}
 				{carsBySlot}
 				{driverStatuses}
 				onFocusIncident={(slot) => map?.focusIncident(slot)}

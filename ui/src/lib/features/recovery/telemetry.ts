@@ -12,6 +12,13 @@ export interface MedicEntry {
 	lastSeen?: string;
 }
 
+/** Hardcoded built-in always-medic (not stored in settings). */
+export interface AlwaysMedic {
+	name: string;
+	/** Short reason shown in the Medic dock. */
+	why: string;
+}
+
 export interface DetectionSettings {
 	cautionSeconds: number;
 	alertSeconds: number;
@@ -185,6 +192,8 @@ export interface TelemetrySnapshot {
 	localSlot?: number;
 	/** Medic slots (PC + LAN; no cap). */
 	medics?: number[];
+	/** Built-in always-medics (code list; remapped by name each race). */
+	alwaysMedics?: AlwaysMedic[];
 	race?: RaceDetails;
 	player?: PlayerTelemetry;
 	participantVisibility?: number;
