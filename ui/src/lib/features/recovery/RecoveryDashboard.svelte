@@ -1222,6 +1222,33 @@
 		notes={whatsNewNotes}
 		onDismiss={dismissWhatsNew}
 	/>
+	{#snippet mapExpandAction()}
+		<button
+			id="mapFull"
+			type="button"
+			class="title-bar-btn m-0 grid w-11 cursor-pointer place-items-center border-0 bg-transparent p-0 text-inherit [&_svg]:size-[0.7rem]"
+			aria-label="Expand map"
+			title="Expand map"
+		>
+			<svg viewBox="0 0 12 12" aria-hidden="true"
+				><path
+					d="M4 1.5H1.5V4m6.5-2.5h2.5V4M1.5 8v2.5H4m6.5-2.5v2.5H8"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="1.2"
+				/></svg
+			>
+		</button>
+	{/snippet}
+	{#snippet mapExpandPhone()}
+		<button
+			id="mapFull"
+			type="button"
+			class="btn-icon preset-ghost"
+			aria-label="Expand map"
+			title="Expand map"><ControlIcon name="expand" /></button
+		>
+	{/snippet}
 	{#snippet chromeActions()}
 		<MedicRosterSheet
 			roster={liveSettings.medics ?? []}
@@ -1367,6 +1394,7 @@
 	{#if desktopBridge}
 		<TitleBar
 			actions={chromeActions}
+			windowLead={mapExpandAction}
 			connection={feedConnection}
 			connectionCount={feedCarCount}
 			toTray={!!liveSettings.lanEnabled && !!liveSettings.hideToTray}
@@ -1393,6 +1421,7 @@
 				</span>
 			</div>
 			<div class="header-controls">
+				{@render mapExpandPhone()}
 				{@render chromeActions()}
 			</div>
 		</header>
@@ -1413,6 +1442,7 @@
 				{dockSize}
 				bind:driverUpMap
 				bind:elevatedMap
+				drawTrackOutline={!!liveSettings.drawTrackOutline}
 				dismissedCount={dismissed.size}
 				{incidents}
 				{speedUnit}
@@ -1421,6 +1451,7 @@
 				onUndo={undo}
 				onSetDriverUp={(value) => map?.setDriverUp(value)}
 				onSetElevated={(value) => map?.setElevated(value)}
+				onToggleDrawTrack={(value) => patchSettings({ drawTrackOutline: value })}
 				onFocusIncident={(slot) => map?.focusIncident(slot)}
 				onDismiss={dismiss}
 				onDockPointerDown={startDockDrag}

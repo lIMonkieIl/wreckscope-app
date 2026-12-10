@@ -8,11 +8,14 @@
 
 	let {
 		actions,
+		windowLead,
 		connection = 'waiting',
 		connectionCount,
 		toTray = false,
 	}: {
 		actions?: Snippet;
+		/** Extra window chrome controls rendered immediately before minimise. */
+		windowLead?: Snippet;
 		/** Game feed connectivity for brand status circle. */
 		connection?: 'waiting' | 'live' | 'stale' | 'demo' | 'offline';
 		/** Optional count inside the circle (e.g. cars on track). */
@@ -136,6 +139,7 @@
 			></div>
 		{/if}
 		<div class="title-bar-window flex shrink-0 items-stretch">
+			{#if windowLead}{@render windowLead()}{/if}
 			<button
 				type="button"
 				class="title-bar-btn m-0 grid w-11 cursor-pointer place-items-center border-0 bg-transparent p-0 text-inherit [&_svg]:size-[0.7rem]"
@@ -253,13 +257,14 @@
 		height: 1.15rem;
 		min-width: 1.15rem;
 	}
-	.title-bar-btn:hover {
+	/* :global so snippet-provided windowLead controls match native chrome hover. */
+	.title-bar-window :global(.title-bar-btn):hover {
 		background: light-dark(
 			color-mix(in oklab, var(--color-surface-950) 8%, transparent),
 			color-mix(in oklab, var(--color-surface-50) 12%, transparent)
 		);
 	}
-	.title-bar-close:hover {
+	.title-bar-window :global(.title-bar-close):hover {
 		background: var(--color-error-500);
 		color: var(--color-surface-50);
 	}

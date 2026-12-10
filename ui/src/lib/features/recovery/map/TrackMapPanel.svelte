@@ -11,6 +11,7 @@
 		dockSize,
 		driverUpMap = $bindable(),
 		elevatedMap = $bindable(),
+		drawTrackOutline = false,
 		dismissedCount,
 		incidents,
 		speedUnit,
@@ -19,6 +20,7 @@
 		onUndo,
 		onSetDriverUp,
 		onSetElevated,
+		onToggleDrawTrack,
 		onFocusIncident,
 		onDismiss,
 		onDockPointerDown,
@@ -33,6 +35,7 @@
 		dockSize: number;
 		driverUpMap: boolean;
 		elevatedMap: boolean;
+		drawTrackOutline?: boolean;
 		dismissedCount: number;
 		incidents: RecoveryCar[];
 		speedUnit: SpeedUnit;
@@ -41,6 +44,7 @@
 		onUndo: () => void;
 		onSetDriverUp: (value: boolean) => void;
 		onSetElevated: (value: boolean) => void;
+		onToggleDrawTrack: (value: boolean) => void;
 		onFocusIncident: (slot: number) => void;
 		onDismiss: (id?: string) => void;
 		onDockPointerDown: (event: PointerEvent & { currentTarget: HTMLDivElement }) => void;
@@ -51,54 +55,74 @@
 </script>
 
 <section class="race-panel card track-panel">
-	<div class="race-panel-heading">
-		<div><h2 class="panel-title">Track map</h2></div>
-		<div class="map-buttons flex items-center gap-2">
-			<button
-				id="mapFull"
-				type="button"
-				class="btn-icon preset-tonal-surface"
-				aria-label="Fullscreen"
-				title="Fullscreen"><ControlIcon name="expand" /></button
-			>
-		</div>
-	</div>
 	<div
 		id="mapSurface"
 		class="map-surface"
 		style:--portrait-dock={portraitDock + '%'}
 		style:--landscape-dock={landscapeDock + '%'}
 	>
-		<div class="fullscreen-toolbar">
+		<div class="map-chrome">
 			<button
 				id="undoUnrecoverable"
-				class="btn preset-tonal-surface"
+				class="btn preset-tonal-surface map-chrome-undo"
 				type="button"
 				hidden={dismissedCount === 0}
 				onclick={onUndo}>Undo dismissal</button
 			>
-			<div class="fullscreen-zoom" role="group" aria-label="Map controls">
+			<h2 class="panel-title map-chrome-title">Track map</h2>
+			<div class="map-chrome-end">
+				<button
+					id="mapTrueFullscreen"
+					class="btn-icon preset-tonal-surface rounded-base"
+					type="button"
+					aria-pressed="false"
+					aria-label="True fullscreen"
+					title="True fullscreen"><ControlIcon name="trueFullscreen" /></button
+				>
+				<button
+					id="mapExit"
+					class="btn-icon preset-tonal-surface rounded-base"
+					type="button"
+					aria-label="Exit fullscreen"
+					title="Exit fullscreen"><ControlIcon name="close" /></button
+				>
+			</div>
+		</div>
+		<svg id="map" viewBox="0 0 900 560" role="img" aria-label="Live vehicle map"
+			><defs
+				><pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"
+					><path d="M32 0H0V32" fill="none" stroke="#151d1e" stroke-width=".5" /></pattern
+				></defs
+			><rect width="100%" height="100%" fill="url(#grid)" /><g id="pathLayer"></g><g
+				id="trackFeatureLayer"
+			></g><g id="carLayer"></g></svg
+		>
+		<div class="map-view-strip" role="toolbar" aria-label="Map view">
+			<div class="map-view-modes" role="group" aria-label="Orientation and elevation">
 				<button
 					type="button"
-					class="btn preset-tonal-surface"
+					class="btn-icon preset-tonal-surface rounded-base"
 					aria-pressed={driverUpMap}
-					title="Switch map orientation"
+					aria-label={driverUpMap ? 'Driver up' : 'North up'}
+					title={driverUpMap ? 'Driver up — switch to North up' : 'North up — switch to Driver up'}
 					onclick={() => {
 						driverUpMap = !driverUpMap;
 						onSetDriverUp(driverUpMap);
-					}}>{driverUpMap ? 'Driver up' : 'North up'}</button
+					}}><ControlIcon name={driverUpMap ? 'driverUp' : 'northUp'} /></button
 				>
 				<button
 					type="button"
-					class="btn preset-tonal-surface"
+					class="btn-icon preset-tonal-surface rounded-base"
 					aria-pressed={elevatedMap}
-					aria-label="3D elevation view"
-					title="Toggle elevation view"
+					aria-label={elevatedMap ? '3D elevation view' : '2D map view'}
+					title={elevatedMap ? '3D — switch to 2D' : '2D — switch to 3D'}
 					onclick={() => {
 						elevatedMap = !elevatedMap;
 						onSetElevated(elevatedMap);
-					}}>{elevatedMap ? '3D' : '2D'}</button
+					}}><ControlIcon name={elevatedMap ? 'view3d' : 'view2d'} /></button
 				>
+			</div>
+			<div class="map-zoom-seg rounded-base" role="group" aria-label="Zoom">
 				<button
 					id="zoomOut"
 					class="btn-icon preset-tonal-surface"
@@ -121,28 +145,14 @@
 					title="Zoom in"><ControlIcon name="plus" /></button
 				>
 			</div>
-			<button
-				id="mapTrueFullscreen"
-				class="btn preset-tonal-surface"
-				type="button"
-				aria-pressed="false">True fullscreen</button
-			>
-			<button
-				id="mapExit"
-				class="btn-icon preset-tonal-surface"
-				type="button"
-				aria-label="Exit fullscreen"
-				title="Exit fullscreen"><ControlIcon name="close" /></button
-			>
 		</div>
-		<svg id="map" viewBox="0 0 900 560" role="img" aria-label="Live vehicle map"
-			><defs
-				><pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"
-					><path d="M32 0H0V32" fill="none" stroke="#151d1e" stroke-width=".5" /></pattern
-				></defs
-			><rect width="100%" height="100%" fill="url(#grid)" /><g id="pathLayer"></g><g
-				id="trackFeatureLayer"
-			></g><g id="carLayer"></g></svg
+		<button
+			type="button"
+			class="btn-icon preset-tonal-surface rounded-base map-compose"
+			aria-pressed={drawTrackOutline}
+			aria-label={drawTrackOutline ? 'Hide track outline' : 'Draw track outline'}
+			title={drawTrackOutline ? 'Track outline on — click to hide' : 'Draw track outline'}
+			onclick={() => onToggleDrawTrack(!drawTrackOutline)}><ControlIcon name="pen" /></button
 		>
 		{#if !raceView}
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (A movable ARIA window splitter must be focusable.) -->

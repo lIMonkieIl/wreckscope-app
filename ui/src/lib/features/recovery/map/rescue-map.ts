@@ -451,8 +451,11 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		}
 		const features = element<SVGGElement>('trackFeatureLayer');
 		features.replaceChildren();
+		// Bottom-right of the map canvas (balances the draw-pen control). SVG layout
+		// already excludes the expanded alert dock, so this stays clear of it.
 		const compass = node('g', {
-			transform: 'translate(' + (width - 35) + ' 42) rotate(' + (cameraAngle * 180) / Math.PI + ')',
+			transform:
+				'translate(' + (width - 35) + ' ' + (height - 36) + ') rotate(' + (cameraAngle * 180) / Math.PI + ')',
 			'pointer-events': 'none',
 		});
 		compass.append(
