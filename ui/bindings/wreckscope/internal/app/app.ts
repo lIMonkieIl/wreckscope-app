@@ -158,6 +158,15 @@ export function SetMode(mode: string): $CancellablePromise<void> {
 }
 
 /**
+ * SetUrgentBadge overlays the urgent recovery alert count on the Windows
+ * taskbar icon (ITaskbarList3 overlay) and, when shown, the tray icon.
+ * Discord-style: 1–9, then 9+; cleared when count is 0.
+ */
+export function SetUrgentBadge(count: number): $CancellablePromise<void> {
+    return $Call.ByID(590875550, count);
+}
+
+/**
  * SetupStatus: first-run + telemetry probe. needsWizard == !setupCompleted.
  */
 export function SetupStatus(): $CancellablePromise<{ [_ in string]?: any } | null> {

@@ -18,6 +18,7 @@ import (
 	"wreckscope/internal/update"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/services/dock"
 )
 
 const defaultUDPPort = 23123
@@ -63,9 +64,14 @@ type App struct {
 	mainWindow *application.WebviewWindow
 	tray       *application.SystemTray
 	trayMu     sync.Mutex
-	trayIcon      []byte
-	quitting      atomic.Bool
+	trayIcon   []byte
+	quitting   atomic.Bool
 	medicsFlushAt time.Time
+
+	// Taskbar/tray urgent badge (WR-82).
+	dock        *dock.DockService
+	badgeMu     sync.Mutex
+	urgentCount int
 }
 
 func New(assets embed.FS) *App {

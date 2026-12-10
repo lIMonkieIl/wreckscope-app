@@ -14,4 +14,6 @@ node_modules/
 .DS_Store
 Thumbs.db
 build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
+# wails3 generate icons always writes a Mac .icns beside the Windows .ico
+build/darwin/
 

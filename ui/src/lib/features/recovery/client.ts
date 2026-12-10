@@ -158,3 +158,10 @@ export async function hideToTray() {
 	const app = await loadApp();
 	await app.HideToTray();
 }
+
+/** Discord-style urgent alert badge on the Windows taskbar (and tray when hidden). */
+export async function setUrgentBadge(count: number) {
+	if (!(await useDesktopBridge())) return;
+	const app = await loadApp();
+	await app.SetUrgentBadge(count);
+}

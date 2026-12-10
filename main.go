@@ -9,6 +9,7 @@ import (
 	"wreckscope/internal/update"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/services/dock"
 )
 
 //go:embed all:ui/dist
@@ -20,6 +21,8 @@ var appIcon []byte
 func main() {
 	service := app.New(assets)
 	service.SetTrayIcon(appIcon)
+	dockSvc := dock.New()
+	service.AttachDock(dockSvc)
 
 	windowsOpts := application.WindowsOptions{}
 	if dataDir, err := settings.WebviewDataDir(); err != nil {
@@ -35,6 +38,7 @@ func main() {
 		Description: "WreckScope dashboard",
 		Services: []application.Service{
 			application.NewService(service),
+			application.NewService(dockSvc),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

@@ -50,11 +50,13 @@ tasks:
       - pnpm-lock.yaml
     generates:
       - node_modules
-    preconditions:
-      - sh: pnpm --version
-        msg: "pnpm not found"
+    # No `sh:` precondition — on Windows Task may resolve `sh` to broken WSL bash
+    # without the Node/pnpm PATH. `cmd:` uses cmd.exe so pnpm.cmd is found.
     cmds:
-      - pnpm install
+      - cmd: pnpm install
+        platforms: [windows]
+      - cmd: pnpm install
+        platforms: [linux, darwin]
 
   install:ui:deps:yarn:
     dir: ui
@@ -196,7 +198,13 @@ tasks:
     generates:
       - "windows/icon.ico"
     cmds:
-      - wails3 generate icons -input appicon.png -windowsfilename windows/icon.ico
+      # wails3 always writes MacFilename (default build/darwin/icon.icns). Ensure the
+      # dir exists so Windows/Linux icon gen does not fail on a missing darwin path.
+      - cmd: powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path darwin | Out-Null"
+        platforms: [windows]
+      - cmd: mkdir -p darwin
+        platforms: [linux, darwin]
+      - wails3 generate icons -input appicon.png -windowsfilename windows/icon.ico -macfilename darwin/icon.icns
 
   # Stock Wails name — config.yml / applyFrontendReadiness match this string.
   # Our frontend lives under ui/; keep both task names in sync.

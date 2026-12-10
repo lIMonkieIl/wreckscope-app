@@ -5,6 +5,7 @@
 		saveDetectionSettings,
 		setLanEnabled,
 		setMode,
+		setUrgentBadge,
 		subscribeTelemetry,
 		toggleMedic,
 		unmarkMedic,
@@ -291,6 +292,10 @@
 	);
 	let alerts = $derived(incidents.filter((c) => c.state === 'alert').length);
 	let cautions = $derived(incidents.filter((c) => c.state === 'caution').length);
+	$effect(() => {
+		if (!desktopBridge) return;
+		void setUrgentBadge(alerts);
+	});
 	let race = $derived(snapshot.race);
 	let carsBySlot = $derived(new Map(snapshot.cars.map((car) => [car.slot, car])));
 	let standings = $derived<Standing[]>(snapshot.standings ?? snapshot.cars);

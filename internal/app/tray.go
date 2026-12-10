@@ -90,16 +90,11 @@ func (a *App) showMainWindow() {
 
 func (a *App) ensureTray() {
 	a.trayMu.Lock()
-	defer a.trayMu.Unlock()
 	if a.tray != nil || a.wails == nil || a.quitting.Load() {
+		a.trayMu.Unlock()
 		return
 	}
 	tray := a.wails.SystemTray.New()
-	if len(a.trayIcon) > 0 {
-		tray.SetIcon(a.trayIcon)
-	}
-	tray.SetTooltip("WreckScope")
-
 	menu := a.wails.NewMenu()
 	menu.Add("Show").OnClick(func(_ *application.Context) {
 		a.showMainWindow()
@@ -112,8 +107,9 @@ func (a *App) ensureTray() {
 	tray.OnClick(func() {
 		a.showMainWindow()
 	})
-
 	a.tray = tray
+	a.trayMu.Unlock()
+	a.refreshTrayBadge()
 }
 
 func (a *App) destroyTray() {
