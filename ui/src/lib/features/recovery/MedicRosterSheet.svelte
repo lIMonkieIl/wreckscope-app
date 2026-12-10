@@ -1,7 +1,11 @@
 <script lang="ts">
 	import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
 	import ControlIcon from '#lib/components/ControlIcon.svelte';
+	import FieldHelp from '#lib/components/FieldHelp.svelte';
 	import type { AlwaysMedic, MedicEntry } from './telemetry';
+
+	const alwaysMedicsHelp =
+		'Shipped with the app so trusted recovery medics stay marked every race. Ask Monkie.dev to be added.';
 
 	let {
 		open = $bindable(false),
@@ -141,7 +145,7 @@
 					</Dialog.CloseTrigger>
 				</header>
 				<div
-					class="min-h-0 flex-1 space-y-5 overflow-x-hidden overflow-y-auto overscroll-contain px-5 py-4"
+					class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-5 py-4"
 				>
 					<section class="space-y-2" aria-labelledby="user-medics-heading">
 						<h3
@@ -180,34 +184,39 @@
 							</ul>
 						{/if}
 					</section>
-
-					{#if alwaysMedics.length > 0}
-						<section class="space-y-2" aria-labelledby="always-medics-heading">
+				</div>
+				{#if alwaysMedics.length > 0}
+					<footer
+						class="shrink-0 space-y-2 border-t border-surface-300-700 bg-surface-50-950 px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]"
+						aria-labelledby="always-medics-heading"
+					>
+						<div class="flex min-h-6 items-center gap-1.5">
 							<h3
 								id="always-medics-heading"
 								class="text-xs font-semibold tracking-wide text-surface-700-300 uppercase"
 							>
 								Always medics
 							</h3>
-							<ul
-								class="divide-y divide-surface-300-700/50 rounded-container border border-surface-300-700/60"
-							>
-								{#each alwaysMedics as entry (entry.name)}
-									<li class="flex min-w-0 items-start gap-3 px-3 py-2.5">
-										<div class="min-w-0 flex-1 space-y-0.5">
-											<p class="truncate text-sm font-semibold">{entry.name}</p>
-											<p class="text-xs text-surface-700-300">{entry.why}</p>
-										</div>
-										<span
-											class="shrink-0 pt-0.5 text-[0.65rem] font-semibold tracking-wide text-surface-700-300 uppercase"
-											>Always</span
-										>
-									</li>
-								{/each}
-							</ul>
-						</section>
-					{/if}
-				</div>
+							<FieldHelp label="Always medics" text={alwaysMedicsHelp} />
+						</div>
+						<ul
+							class="divide-y divide-surface-300-700/50 rounded-container border border-surface-300-700/60"
+						>
+							{#each alwaysMedics as entry (entry.name)}
+								<li class="flex min-w-0 items-start gap-3 px-3 py-2.5">
+									<div class="min-w-0 flex-1 space-y-0.5">
+										<p class="truncate text-sm font-semibold">{entry.name}</p>
+										<p class="text-xs text-surface-700-300">{entry.why}</p>
+									</div>
+									<span
+										class="shrink-0 pt-0.5 text-[0.65rem] font-semibold tracking-wide text-surface-700-300 uppercase"
+										>Always</span
+									>
+								</li>
+							{/each}
+						</ul>
+					</footer>
+				{/if}
 			</Dialog.Content>
 		</Dialog.Positioner>
 	</Portal>
