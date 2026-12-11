@@ -339,12 +339,23 @@ export interface TrackLearn {
     "revision": number;
     "binCount": number;
     "sessionCount"?: number;
+    "confidence"?: number;
 
     /**
      * Deprecated on live snapshots — Settings calls App.DataDirBytes instead.
      */
     "dataDirBytes"?: number;
     "ribbons"?: TrackLearnRibbon[] | null;
+
+    /**
+     * Bake: white-mask PNG (data URL) + world AABB for map image + colour tint.
+     */
+    "bakeReady"?: boolean;
+    "bakeDataUrl"?: string;
+    "bakeMinX"?: number;
+    "bakeMaxX"?: number;
+    "bakeMinZ"?: number;
+    "bakeMaxZ"?: number;
 }
 
 /**

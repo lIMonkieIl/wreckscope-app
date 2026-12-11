@@ -388,6 +388,11 @@ func (e *Engine) BoardForTrackLearn() map[int]LearnBoard {
 			b.Progress = *row.Progress
 			b.HasProgress = true
 		}
+		// Lap comes from board/standings row (UpdateBoard); 0 is valid before green.
+		if boardFresh || row.Lap > 0 {
+			b.Lap = row.Lap
+			b.HasLap = true
+		}
 		out[slot] = b
 	}
 	return out
@@ -401,6 +406,8 @@ type LearnBoard struct {
 	HasTrackStatus bool
 	Progress       float64
 	HasProgress    bool
+	Lap            int
+	HasLap         bool
 }
 
 // ParticipantRacing reports whether a participant should contribute track samples.

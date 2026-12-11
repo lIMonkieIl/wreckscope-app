@@ -16,7 +16,7 @@ import (
 
 const (
 	fileName = "wreckscope.db"
-	schemaV  = "4"
+	schemaV  = "5" // v2 journeys + track_sections (Monkie wipes AppData DB)
 )
 
 // Cell is one learned footprint cell (world units / CellSize).
@@ -150,6 +150,9 @@ func (d *DB) migrate() error {
 		`ALTER TABLE track_bins ADD COLUMN path_json TEXT NOT NULL DEFAULT ''`,
 	} {
 		_, _ = d.sql.Exec(alter) // ignore "duplicate column"
+	}
+	if err := migrateV2Tables(d); err != nil {
+		return err
 	}
 	_, err := d.sql.Exec(
 		`INSERT INTO schema_meta(key, value) VALUES('version', ?)
@@ -351,7 +354,9 @@ func (d *DB) ReplaceTrackGeometry(trackID, trackName string, bins []BinRecord, c
 			if hits < 1 {
 				hits = 1
 			}
-			if _, err := stmt.Exec(trackID, b.Bin, b.X, b.Y, b.Z, hits, b.Heading, b.LastHit, encodeBinPath(b.Path)); err != nil {
+			// Never persist Path — path_json pollution stamped the ribbon under wails3.
+			// Hairpins use live trail occupancy; Path stays session-only in memory.
+			if _, err := stmt.Exec(trackID, b.Bin, b.X, b.Y, b.Z, hits, b.Heading, b.LastHit, ""); err != nil {
 				stmt.Close()
 				return err
 			}

@@ -1,92 +1,108 @@
 package wreckdb
 
 import (
+	"context"
 	"io/fs"
 	"math"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 const (
-	// Pile-ups / crashed cars crawl and paint blobs — require real driving speed.
 	minSpeed        = 14.0 // km/h
-	minMoveMetres   = 1.6  // reject stuck micro-moves between samples
+	minMoveMetres   = 1.6
 	recentHitWeight = 2
-	// Reject samples whose heading fights the bin's established direction.
-	maxHeadingDelta = 2.0 // ~115°
-	// At junctions / stall paths, keep paint on the stroke — not ear interiors.
-	junctionLateral = 7.0
 )
 
-// Sample is one competitor sample for progress-binned learning.
+// Sample is one competitor sample for journey learning.
 type Sample struct {
 	X, Y, Z     float64
 	Speed       float64
 	OnTrack     bool
 	Racing      bool
-	Progress    float64 // lap progress 0..1
+	Progress    float64
 	HasProgress bool
-	Heading     float64 // radians, XZ plane
+	Heading     float64
 	HasHeading  bool
-	Inverted    bool // roof / upside-down
+	VelX        float64 // world XZ velocity from motion Δ (m/s)
+	VelZ        float64
+	HasVelocity bool
+	Lap         int
+	HasLap      bool
+	Inverted    bool
 	TiltDeg     float64
 	Slot        int
 	Updated     time.Time
 }
 
-// Info is learn snapshot metadata; Ribbons are solid centerline paths for the map.
+// Info is learn snapshot metadata; Ribbons are section centreline paths for the map.
 type Info struct {
 	TrackID      string
 	TrackName    string
 	Revision     uint64
-	BinCount     int
+	BinCount     int // section vertex count (UI/compat; was progress-bin count)
 	SessionCount int
+	Confidence   float64 // 0..1 progressive confidence (bake gate)
 	Ribbons      []RibbonPath
+	// Bake: tintable white-mask PNG as data URL + world bounds (pushed when new).
+	BakeReady   bool
+	BakeDataURL string
+	BakeMinX    float64
+	BakeMaxX    float64
+	BakeMinZ    float64
+	BakeMaxZ    float64
 }
 
-// Learner builds a progress-binned racing-line ribbon from all racing cars.
+// Learner v2: journeys → section graph → geometry → ribbons.
+// Old progress-bin buildRibbons emit is benched (unused).
 type Learner struct {
 	mu            sync.Mutex
 	db            *DB
 	trackID       string
 	trackName     string
-	bins          []binState
 	ribbons       []RibbonPath
+	sections      []Section
+	journeys      []*Journey
+	active        map[int]*Journey // slot → open journey
 	sessionCount  int
 	lastRaceEpoch uint64
 	epochArmed    bool
 	revision      uint64
 	dirtyDB       bool
-	binsDirty     bool
+	geomDirty     bool
 	pushRibbon    bool
 	lastFlush     time.Time
-	lastPush      time.Time
 	lastRebuild   time.Time
 	flushEvery    time.Duration
 	rebuildEvery  time.Duration
 	lastSlotXZ    map[int][2]float64
-	lastSlotBin   map[int]int
-	// Spatial trail consensus — survives progress stalls/repeats on any WF2 layout.
-	trail     map[cellKey]*trailCell
-	trailEdge map[edgeKey]int
-	// Soft prior from game track preview PNG (telemetry thickens along skeleton).
+	nextJourneyID int64
+	// Bake publish (background; Snapshot pushes data URL once).
+	bakeMeta    *BakeMeta
+	bakeDataURL string
+	pushBake    bool
+	bakeGen     uint64 // cancels stale bake goroutines
+	// Soft prior (optional snap after geometry).
 	priorFS  fs.FS
 	priorDir string
 	prior    *priorSkeleton
+	// Pipeline B: background corridor rebuild (never on snapshot/UI path).
+	rebuildGen    uint64
+	workerOnce    sync.Once
+	workerStarted atomic.Bool
 }
 
 // NewLearner wraps an open DB (db may be nil → memory-only).
 func NewLearner(db *DB) *Learner {
 	return &Learner{
 		db:           db,
-		bins:         make([]binState, binCount),
-		flushEvery:   20 * time.Second,
-		rebuildEvery: 2500 * time.Millisecond,
+		flushEvery:   30 * time.Second,
+		// Pipeline B cadence — rarer publish = fewer UI silhouette swaps (Monkie rare hitch).
+		rebuildEvery: 4 * time.Second,
 		lastSlotXZ:   map[int][2]float64{},
-		lastSlotBin:  map[int]int{},
-		trail:        map[cellKey]*trailCell{},
-		trailEdge:    map[edgeKey]int{},
+		active:       map[int]*Journey{},
 	}
 }
 
@@ -104,26 +120,179 @@ func (l *Learner) Close() error {
 	return nil
 }
 
-func (l *Learner) occupiedBins() int {
-	n := 0
-	for _, b := range l.bins {
-		if b.occupied && b.Hits > 0 {
-			n++
+func (l *Learner) rebuildLocked() {
+	all := l.collectJourneysLocked()
+	l.ensurePriorFitFromJourneys(all)
+	priorPts := l.priorPtsLocked()
+	built := computeSections(all, l.sections, l.sessionCount, priorPts)
+	if len(built) == 0 {
+		if len(l.sections) > 0 {
+			l.ribbons = sectionsToRibbons(l.sections)
+		}
+		return
+	}
+	l.sections = built
+	l.ribbons = sectionsToRibbons(built)
+}
+
+func (l *Learner) collectJourneysLocked() []*Journey {
+	// Hygiene runs on trim/epoch only — rebuild must not drop short closed
+	// journeys (teleport stubs) that tests and discontinuity bookkeeping need.
+	all := make([]*Journey, 0, len(l.journeys)+len(l.active)+4)
+	all = append(all, l.journeys...)
+	for _, j := range l.active {
+		if j != nil && len(j.Samples) >= 2 {
+			all = append(all, j)
 		}
 	}
-	return n
+	return all
 }
 
-func (l *Learner) rebuildLocked() {
-	l.ensurePriorFitLocked()
-	var priorPts []RibbonPoint
-	if l.prior != nil && l.prior.fitted {
-		priorPts = l.prior.Pts
+func (l *Learner) priorPtsLocked() []RibbonPoint {
+	if l.prior == nil || !l.prior.fitted || !l.prior.validated {
+		return nil
 	}
-	l.ribbons = buildRibbons(l.bins, l.sessionCount, l.trail, l.trailEdge, priorPts)
+	return append([]RibbonPoint(nil), l.prior.Pts...)
 }
 
-// SetTrack switches the active track, loading persisted bins. Clear→rebuild on improve.
+// computeSections: heavy corridor work — safe to run without the learner lock.
+// priorPts must be copied under lock before calling.
+func computeSections(all []*Journey, prev []Section, sessionCount int, priorPts []RibbonPoint) []Section {
+	built := buildSectionsFromJourneys(all, sessionCount)
+	if len(built) == 0 {
+		return nil
+	}
+	// Progressive beauty: reinforce prior-race geometry where new consensus agrees.
+	built = blendSectionsProgressive(prev, built, sessionCount)
+	blend := priorSnapBlendForSessions(sessionCount)
+	for i := range built {
+		built[i].Points = snapRibbonToPriorWeighted(built[i].Points, priorPts, blend)
+	}
+	// Cover is mandatory AFTER any blend/prior warp — otherwise outer driven
+	// lines fall outside the fill (2129 hard fail).
+	return ensureDrivenCover(built, all)
+}
+
+// sectionsGeomStable: true when next is only a refine of prev — do not bump
+// revision / push ribbons. Thresholds are intentionally loose so mid-race
+// corridor rebuilds (~rebuildEvery) do not thrash the live map silhouette.
+// Length growth (new lobe / left return) is never "stable" — coverage must publish.
+func sectionsGeomStable(prev, next []Section) bool {
+	if len(prev) != len(next) {
+		return false
+	}
+	if len(next) == 0 {
+		return true
+	}
+	const maxMean = 8.0
+	const maxWidth = 2.5
+	used := make([]bool, len(prev))
+	for i := range next {
+		best, bestD := -1, math.MaxFloat64
+		for j := range prev {
+			if used[j] || len(prev[j].Points) < 2 || len(next[i].Points) < 2 {
+				continue
+			}
+			d := meanNearestDist(next[i].Points, prev[j].Points)
+			if d < bestD {
+				bestD = d
+				best = j
+			}
+		}
+		if best < 0 || bestD > maxMean {
+			return false
+		}
+		if math.Abs(prev[best].Width-next[i].Width) > maxWidth {
+			return false
+		}
+		if meanNearestDist(prev[best].Points, next[i].Points) > maxMean*1.25 {
+			return false
+		}
+		// Incomplete map fix: growing centreline (new return/lobe) must publish.
+		prevLen := polylineLength(prev[best].Points)
+		nextLen := polylineLength(next[i].Points)
+		if prevLen > 40 && nextLen > prevLen*1.12 {
+			return false
+		}
+		used[best] = true
+	}
+	return true
+}
+
+// applyBuiltSectionsLocked installs geometry only when it meaningfully changed.
+// Always publish ribbons when geom changes — smoke14 uiPublishEvery=8s gated the
+// map so hard the road never appeared. Smoothness is in-place SVG updates, not
+// publish throttling.
+func (l *Learner) applyBuiltSectionsLocked(built []Section) bool {
+	if len(built) == 0 {
+		return false
+	}
+	if sectionsGeomStable(l.sections, built) {
+		return false
+	}
+	l.sections = built
+	l.ribbons = sectionsToRibbons(built)
+	l.revision++
+	l.pushRibbon = true
+	l.dirtyDB = true
+	// Background bake only when LiveBakePublish is on — default off.
+	l.maybeEnqueueBakeLocked()
+	return true
+}
+
+func sectionsToRibbons(sections []Section) []RibbonPath {
+	// One ribbon per learned section — no open-X arc split for paint.
+	// Splitting + per-arc edges left internal seams at merges (smoke9); Monkie
+	// wants one blended silhouette (crossover as shape, not painted lanes).
+	out := make([]RibbonPath, 0, len(sections))
+	for _, s := range sections {
+		if len(s.Points) < 2 {
+			continue
+		}
+		out = append(out, RibbonPath{
+			Points: append([]RibbonPoint(nil), s.Points...),
+			Closed: s.Closed,
+			Width:  s.Width,
+		})
+	}
+	return out
+}
+
+func (l *Learner) ensurePriorFitFromJourneys(journeys []*Journey) {
+	if l.prior == nil || l.prior.fitted || len(l.prior.pix) < 24 {
+		return
+	}
+	var world []RibbonPoint
+	for _, j := range journeys {
+		if j == nil {
+			continue
+		}
+		for _, s := range j.Samples {
+			world = append(world, RibbonPoint{X: s.X, Y: s.Y, Z: s.Z})
+			if len(world) > 200 {
+				break
+			}
+		}
+		if len(world) > 200 {
+			break
+		}
+	}
+	if len(world) < priorMinWorldPts {
+		return
+	}
+	fitted := fitPriorToWorld(l.prior.pix, world)
+	if len(fitted) < 24 {
+		return
+	}
+	ordered := orderSkeletonPolyline(fitted)
+	score := priorAlignmentScore(ordered, journeys)
+	l.prior.Pts = ordered
+	l.prior.fitted = true
+	// Quality gate: refuse snap when journeys sit far from the fitted PNG skeleton.
+	l.prior.validated = score <= priorMaxMeanDist
+}
+
+// SetTrack switches the active track, loading persisted sections.
 func (l *Learner) SetTrack(trackID, trackName string) {
 	if l == nil {
 		return
@@ -140,16 +309,18 @@ func (l *Learner) SetTrack(trackID, trackName string) {
 	_ = l.flushLocked()
 	l.trackID = trackID
 	l.trackName = trackName
-	l.bins = make([]binState, binCount)
 	l.ribbons = nil
+	l.sections = nil
+	l.journeys = nil
+	l.active = map[int]*Journey{}
 	l.sessionCount = 1
 	l.lastRaceEpoch = 0
 	l.epochArmed = false
 	l.pushRibbon = true
+	l.geomDirty = false
+	l.rebuildGen++ // cancel in-flight pipeline B rebuild
 	l.lastSlotXZ = map[int][2]float64{}
-	l.lastSlotBin = map[int]int{}
-	l.trail = map[cellKey]*trailCell{}
-	l.trailEdge = map[edgeKey]int{}
+	l.nextJourneyID = 1
 	l.loadPriorLocked(trackID)
 	if l.db != nil {
 		if meta, err := l.db.LoadTrack(trackID); err == nil {
@@ -160,22 +331,35 @@ func (l *Learner) SetTrack(trackID, trackName string) {
 				l.trackName = meta.Name
 			}
 		}
-		if loaded, err := l.db.LoadBins(trackID); err == nil {
-			for _, b := range loaded {
-				if b.Bin < 0 || b.Bin >= binCount || b.Hits < 1 {
-					continue
-				}
-				l.bins[b.Bin] = binState{
-					X: b.X, Y: b.Y, Z: b.Z,
-					Heading: b.Heading, Hits: b.Hits, LastHit: b.LastHit,
-					HasHead: true, occupied: true,
-					Path: append([]RibbonPoint(nil), b.Path...),
+		if loaded, err := l.db.LoadJourneys(trackID); err == nil && len(loaded) > 0 {
+			l.journeys = loaded
+			l.trimJourneysLocked()
+			maxID := int64(0)
+			for _, j := range l.journeys {
+				if j != nil && j.ID > maxID {
+					maxID = j.ID
 				}
 			}
+			l.nextJourneyID = maxID
+		}
+		if loaded, err := l.db.LoadSections(trackID); err == nil && len(loaded) > 0 {
+			l.sections = make([]Section, 0, len(loaded))
+			for _, s := range loaded {
+				l.sections = append(l.sections, Section{
+					Points: append([]RibbonPoint(nil), s.Points...),
+					Closed: s.Closed,
+					Hits:   s.Hits,
+					Width:  s.Width,
+				})
+			}
+			l.ribbons = sectionsToRibbons(l.sections)
+		}
+		// Rebuild from persisted journeys when present (sections are display cache).
+		if len(l.journeys) > 0 {
+			l.rebuildLocked()
 		}
 	}
-	l.rebuildLocked()
-	l.dirtyDB = l.occupiedBins() > 0
+	l.dirtyDB = len(l.sections) > 0 || len(l.journeys) > 0
 	l.revision++
 }
 
@@ -199,25 +383,61 @@ func (l *Learner) NoteRaceEpoch(epoch uint64) {
 	if l.sessionCount < 1 {
 		l.sessionCount = 1
 	}
-	for i := range l.bins {
-		if !l.bins[i].occupied {
-			continue
+	// Close open journeys — new race starts fresh continuous drives.
+	for slot, j := range l.active {
+		if j != nil && len(j.Samples) >= 2 {
+			j.Closed = true
+			l.journeys = append(l.journeys, j)
 		}
-		l.bins[i].Hits = (l.bins[i].Hits * 2) / 3
-		if l.bins[i].Hits < 1 {
-			l.bins[i] = binState{}
+		delete(l.active, slot)
+	}
+	l.trimJourneysLocked()
+	// Stronger progressive decay: halve hits, drop weak sections below session floor.
+	floor := minHitsForSession(l.sessionCount)
+	kept := l.sections[:0]
+	for i := range l.sections {
+		l.sections[i].Hits = l.sections[i].Hits / 2
+		if l.sections[i].Hits >= floor && len(l.sections[i].Points) >= 2 {
+			kept = append(kept, l.sections[i])
 		}
 	}
-	l.rebuildLocked()
+	l.sections = kept
+	// Prefer recent journeys: drop oldest third when over half the cap after a new race.
+	if len(l.journeys) > maxTrackJourneys/2 {
+		drop := len(l.journeys) / 3
+		if drop > 0 && drop < len(l.journeys) {
+			l.journeys = l.journeys[drop:]
+		}
+	}
+	l.geomDirty = true
+	all := l.collectJourneysLocked()
+	l.ensurePriorFitFromJourneys(all)
+	built := computeSections(all, l.sections, l.sessionCount, l.priorPtsLocked())
+	l.geomDirty = false
+	l.lastRebuild = time.Now()
+	if !l.applyBuiltSectionsLocked(built) {
+		// Epoch still needs a ribbon push so UI clears decayed geometry.
+		l.ribbons = sectionsToRibbons(l.sections)
+		l.revision++
+		l.pushRibbon = true
+	}
 	l.dirtyDB = true
-	l.pushRibbon = true
-	l.revision++
-	if l.db != nil {
-		_ = l.db.SetSessionCount(l.trackID, l.sessionCount)
-	}
+	_ = l.flushLocked()
 }
 
-// Ingest merges full-field racing samples into progress bins, then rebuilds ribbons.
+func (l *Learner) trimJourneysLocked() {
+	// Hygiene only under pressure — every-ingest prune ate short teleport stubs.
+	if len(l.journeys) > maxTrackJourneys/2 {
+		l.journeys = pruneJourneysHygiene(l.journeys)
+	}
+	if len(l.journeys) <= maxTrackJourneys {
+		return
+	}
+	l.journeys = l.journeys[len(l.journeys)-maxTrackJourneys:]
+}
+
+// Ingest appends samples onto per-slot journeys only (pipeline B).
+// Never runs corridor rebuild here — that blocked emit/snapshot ~2–3s.
 func (l *Learner) Ingest(samples []Sample, now time.Time) {
 	if l == nil || l.trackID == "" || len(samples) == 0 {
 		return
@@ -225,12 +445,10 @@ func (l *Learner) Ingest(samples []Sample, now time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	changed := false
-	nowUnix := now.Unix()
 	for _, s := range samples {
 		if !s.Racing || !s.OnTrack || s.Speed < minSpeed {
 			continue
 		}
-		// Roof / heavy tilt — wrecked paint, not racing line.
 		if s.Inverted || s.TiltDeg >= 55 {
 			continue
 		}
@@ -239,73 +457,158 @@ func (l *Learner) Ingest(samples []Sample, now time.Time) {
 		}
 		heading := s.Heading
 		hasHead := s.HasHeading
-		var prevXZ *[2]float64
-		moved := 0.0
 		if prev, ok := l.lastSlotXZ[s.Slot]; ok {
 			dx, dz := s.X-prev[0], s.Z-prev[1]
-			moved = math.Hypot(dx, dz)
+			moved := math.Hypot(dx, dz)
+			if moved < minMoveMetres {
+				l.lastSlotXZ[s.Slot] = [2]float64{s.X, s.Z}
+				continue
+			}
 			if moved >= 0.75 {
 				heading = math.Atan2(dx, dz)
 				hasHead = true
 			}
-			prevCopy := prev
-			prevXZ = &prevCopy
-		}
-		// Stuck / pile-up micro-moves: update pose memory only, never paint.
-		if prevXZ != nil && moved < minMoveMetres {
-			l.lastSlotXZ[s.Slot] = [2]float64{s.X, s.Z}
-			continue
-		}
-		// Trail graph is optional topology aid — never mark bins dirty (was thrashing rebuilds).
-		_ = reinforceTrail(l.trail, l.trailEdge, prevXZ, s.X, s.Y, s.Z, s.Progress, s.HasProgress, nowUnix)
-
-		if !s.HasProgress {
-			l.lastSlotXZ[s.Slot] = [2]float64{s.X, s.Z}
-			continue
-		}
-		bi := progressBin(s.Progress)
-		stall := false
-		if prevBin, ok := l.lastSlotBin[s.Slot]; ok {
-			// Progress jumps through hairpins: seed skipped bins along this car's path.
-			if bridgeSkippedBins(l.bins, prevBin, bi, s, heading, hasHead, nowUnix) {
-				changed = true
-			}
-			// Same progress bin but car still moving → out-and-back / hairpin stall.
-			if prevBin == bi {
-				if prev, okXZ := l.lastSlotXZ[s.Slot]; okXZ {
-					if math.Hypot(s.X-prev[0], s.Z-prev[1]) >= stallPathStep*0.55 {
-						stall = true
+			dt := 0.25
+			if !s.Updated.IsZero() {
+				if j := l.active[s.Slot]; j != nil {
+					if last, ok := j.last(); ok && !last.T.IsZero() {
+						sec := s.Updated.Sub(last.T).Seconds()
+						if sec > 0.02 && sec < 2.5 {
+							dt = sec
+						}
 					}
 				}
 			}
+			s.VelX = dx / dt
+			s.VelZ = dz / dt
+			s.HasVelocity = true
 		}
-		l.lastSlotBin[s.Slot] = bi
-		l.lastSlotXZ[s.Slot] = [2]float64{s.X, s.Z}
-		if absorbSample(&l.bins[bi], s.X, s.Y, s.Z, heading, hasHead, nowUnix, stall) {
+		s.Heading = heading
+		s.HasHeading = hasHead
+
+		j := l.active[s.Slot]
+		if j != nil {
+			if last, ok := j.last(); ok && shouldSplitJourney(last, s, now) {
+				j.Closed = true
+				if len(j.Samples) >= 1 {
+					l.journeys = append(l.journeys, j)
+				}
+				j = nil
+				delete(l.active, s.Slot)
+			}
+		}
+		if j == nil {
+			l.nextJourneyID++
+			j = &Journey{ID: l.nextJourneyID, Slot: s.Slot}
+			l.active[s.Slot] = j
+		}
+		before := len(j.Samples)
+		appendJourneySample(j, s, now)
+		if len(j.Samples) != before {
 			changed = true
 		}
+		l.lastSlotXZ[s.Slot] = [2]float64{s.X, s.Z}
 	}
-
 	if changed {
 		l.dirtyDB = true
-		l.binsDirty = true
+		l.geomDirty = true
+		l.trimJourneysLocked()
 	}
-	// Debounce expensive ribbon rebuild — never on every telemetry frame.
-	// rebuildEvery<=0 forces rebuild whenever dirty (tests).
-	due := l.binsDirty && (l.rebuildEvery <= 0 || l.lastRebuild.IsZero() || now.Sub(l.lastRebuild) >= l.rebuildEvery)
-	if due {
-		l.rebuildLocked()
-		l.lastRebuild = now
-		l.binsDirty = false
-		l.revision++
-		l.pushRibbon = true
+	// Unit tests (no StartWorker): keep sync rebuild-when-due. Production worker owns this.
+	if !l.workerStarted.Load() {
+		due := l.geomDirty && (l.rebuildEvery <= 0 || l.lastRebuild.IsZero() || now.Sub(l.lastRebuild) >= l.rebuildEvery)
+		if due {
+			track := l.trackID
+			session := l.sessionCount
+			all := l.collectJourneysLocked()
+			l.ensurePriorFitFromJourneys(all)
+			priorPts := l.priorPtsLocked()
+			prev := make([]Section, len(l.sections))
+			copy(prev, l.sections)
+			for i := range prev {
+				prev[i].Points = append([]RibbonPoint(nil), l.sections[i].Points...)
+			}
+			l.lastRebuild = now
+			l.geomDirty = false
+			l.mu.Unlock()
+			built := computeSections(all, prev, session, priorPts)
+			l.mu.Lock()
+			if l.trackID == track {
+				l.applyBuiltSectionsLocked(built)
+			}
+		}
+		if l.dirtyDB && (l.lastFlush.IsZero() || now.Sub(l.lastFlush) >= l.flushEvery) {
+			_ = l.flushLocked()
+		}
 	}
+}
+
+// StartWorker runs pipeline B: corridor rebuild + flush off the snapshot path.
+func (l *Learner) StartWorker(ctx context.Context) {
+	if l == nil {
+		return
+	}
+	l.workerOnce.Do(func() {
+		l.workerStarted.Store(true)
+		go func() {
+			tick := time.NewTicker(200 * time.Millisecond)
+			defer tick.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case now := <-tick.C:
+					l.rebuildIfDue(now)
+				}
+			}
+		}()
+	})
+}
+
+// rebuildIfDue computes corridor off-lock and atomically installs last-good ribbons.
+func (l *Learner) rebuildIfDue(now time.Time) {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	due := l.geomDirty && (l.rebuildEvery <= 0 || l.lastRebuild.IsZero() || now.Sub(l.lastRebuild) >= l.rebuildEvery)
+	if !due {
+		if l.dirtyDB && (l.lastFlush.IsZero() || now.Sub(l.lastFlush) >= l.flushEvery) {
+			_ = l.flushLocked()
+		}
+		l.mu.Unlock()
+		return
+	}
+	track := l.trackID
+	session := l.sessionCount
+	all := l.collectJourneysLocked()
+	l.ensurePriorFitFromJourneys(all)
+	priorPts := l.priorPtsLocked()
+	prev := make([]Section, len(l.sections))
+	copy(prev, l.sections)
+	for i := range prev {
+		prev[i].Points = append([]RibbonPoint(nil), l.sections[i].Points...)
+	}
+	l.lastRebuild = now
+	l.geomDirty = false
+	l.rebuildGen++
+	gen := l.rebuildGen
+	l.mu.Unlock()
+
+	built := computeSections(all, prev, session, priorPts)
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.trackID != track || gen != l.rebuildGen {
+		return // superseded by track switch or newer rebuild
+	}
+	l.applyBuiltSectionsLocked(built)
 	if l.dirtyDB && (l.lastFlush.IsZero() || now.Sub(l.lastFlush) >= l.flushEvery) {
 		_ = l.flushLocked()
 	}
 }
 
-// Flush clears previous geometry and writes bins (source of truth).
+// Flush persists section geometry.
 func (l *Learner) Flush() error {
 	if l == nil {
 		return nil
@@ -320,27 +623,40 @@ func (l *Learner) flushLocked() error {
 		l.dirtyDB = false
 		return nil
 	}
-	// Persist bins only — do not rebuild ribbons here (debounced on ingest).
-	if l.binsDirty {
-		l.rebuildLocked()
-		l.binsDirty = false
+	if l.geomDirty {
+		all := l.collectJourneysLocked()
+		l.ensurePriorFitFromJourneys(all)
+		priorPts := l.priorPtsLocked()
+		prev := make([]Section, len(l.sections))
+		copy(prev, l.sections)
+		for i := range prev {
+			prev[i].Points = append([]RibbonPoint(nil), l.sections[i].Points...)
+		}
+		built := computeSections(all, prev, l.sessionCount, priorPts)
+		l.geomDirty = false
 		l.lastRebuild = time.Now()
-		l.revision++
-		l.pushRibbon = true
+		l.applyBuiltSectionsLocked(built)
 	}
-	bins := make([]BinRecord, 0, binCount)
-	for i, b := range l.bins {
-		if !b.occupied || b.Hits < 1 {
+	recs := make([]SectionRecord, 0, len(l.sections))
+	for _, s := range l.sections {
+		if len(s.Points) < 2 {
 			continue
 		}
-		bins = append(bins, BinRecord{
-			Bin: i, X: b.X, Y: b.Y, Z: b.Z,
-			Hits: b.Hits, Heading: b.Heading, LastHit: b.LastHit,
-			Path: append([]RibbonPoint(nil), b.Path...),
+		recs = append(recs, SectionRecord{
+			Points: append([]RibbonPoint(nil), s.Points...),
+			Closed: s.Closed,
+			Hits:   s.Hits,
+			Width:  s.Width,
 		})
 	}
-	// Cells cleared — ribbon polygons are derived live; bins are durable.
-	if err := l.db.ReplaceTrackGeometry(l.trackID, l.trackName, bins, nil, l.sessionCount); err != nil {
+	js := make([]*Journey, 0, len(l.journeys)+len(l.active))
+	js = append(js, l.journeys...)
+	for _, j := range l.active {
+		if j != nil && len(j.Samples) >= 2 {
+			js = append(js, j)
+		}
+	}
+	if err := l.db.ReplaceTrackLearn(l.trackID, l.trackName, recs, js, l.sessionCount); err != nil {
 		return err
 	}
 	l.dirtyDB = false
@@ -348,22 +664,36 @@ func (l *Learner) flushLocked() error {
 	return nil
 }
 
-// Snapshot returns offset-polygon ribbons for the map (hit bins only, grow-as-driven).
+// Snapshot returns section ribbons for the map.
 func (l *Learner) Snapshot() Info {
 	if l == nil {
 		return Info{}
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	verts := 0
+	for _, r := range l.ribbons {
+		verts += len(r.Points)
+	}
+	conf := TrackConfidence(l.sections, l.sessionCount)
 	info := Info{
 		TrackID:      l.trackID,
 		TrackName:    l.trackName,
 		Revision:     l.revision,
-		BinCount:     l.occupiedBins(),
+		BinCount:     verts,
 		SessionCount: l.sessionCount,
+		Confidence:   conf,
+		BakeReady:    ShouldPublishBake(conf) && l.bakeDataURL != "" && l.bakeMeta != nil,
 	}
-	// Do not periodically re-push ribbons — that forced UI rebuilds and JSON bloat.
-	if l.pushRibbon {
+	if info.BakeReady && l.bakeMeta != nil {
+		info.BakeMinX = l.bakeMeta.MinX
+		info.BakeMaxX = l.bakeMeta.MaxX
+		info.BakeMinZ = l.bakeMeta.MinZ
+		info.BakeMaxZ = l.bakeMeta.MaxZ
+	}
+	// Always include ribbons when present so the map never misses a one-shot push
+	// (smoke15: empty trackRibbons → no red road even with outline on).
+	if len(l.ribbons) > 0 {
 		info.Ribbons = make([]RibbonPath, len(l.ribbons))
 		for i, r := range l.ribbons {
 			info.Ribbons[i] = RibbonPath{
@@ -373,141 +703,17 @@ func (l *Learner) Snapshot() Info {
 			}
 		}
 		l.pushRibbon = false
-		l.lastPush = time.Now()
+	}
+	if l.pushBake && l.bakeDataURL != "" {
+		info.BakeDataURL = l.bakeDataURL
+		l.pushBake = false
+	} else if info.BakeReady {
+		// Keep URL available after first push so UI can recover after remount.
+		info.BakeDataURL = l.bakeDataURL
 	}
 	return info
 }
 
 func trimID(s string) string {
 	return strings.TrimSpace(s)
-}
-
-// absorbSample merges one world sample into a progress bin with heading + lateral gates.
-// stall=true: same lapProgress bin while still moving (hairpin) — extend path, allow turning.
-func absorbSample(b *binState, x, y, z, heading float64, hasHead bool, nowUnix int64, stall bool) bool {
-	if b.occupied && b.HasHead && hasHead && !stall {
-		if angleDelta(b.Heading, heading) > maxHeadingDelta {
-			return false
-		}
-	}
-	if b.occupied && b.HasHead && b.Hits >= 4 && !stall {
-		if lateralOffset(b.X, b.Z, b.Heading, x, z) > maxLateralForHits(b.Hits) {
-			return false
-		}
-	}
-	// Junction / ear: thicken along the stroke or extend the tip — never fill interiors.
-	if b.occupied && len(b.Path) >= 2 {
-		dPoly := distToPolylineXZ(b.Path, x, z)
-		last := b.Path[len(b.Path)-1]
-		dEnd := math.Hypot(last.X-x, last.Z-z)
-		tipReach := stallPathStep * 1.55
-		if tipReach < junctionLateral {
-			tipReach = junctionLateral
-		}
-		if dPoly > junctionLateral && dEnd > tipReach {
-			return false
-		}
-	}
-	if !b.occupied {
-		*b = binState{
-			X: x, Y: y, Z: z,
-			Heading: heading, HasHead: hasHead,
-			Hits: recentHitWeight, LastHit: nowUnix, occupied: true,
-		}
-		return true
-	}
-
-	dist := math.Hypot(x-b.X, z-b.Z)
-	if stall || dist >= stallPathStep {
-		appendStallPath(b, x, y, z)
-	}
-
-	// Weak centroid pull when spatially far so the chord doesn't erase the loop.
-	w := float64(recentHitWeight)
-	if dist >= stallPathStep || stall {
-		w = 0.35
-	}
-	total := float64(b.Hits) + w
-	b.X = (b.X*float64(b.Hits) + x*w) / total
-	b.Y = (b.Y*float64(b.Hits) + y*w) / total
-	b.Z = (b.Z*float64(b.Hits) + z*w) / total
-	b.Hits += recentHitWeight
-	b.LastHit = nowUnix
-	if hasHead {
-		if stall {
-			b.Heading, b.HasHead = blendHeading(b.Heading, b.HasHead, heading, w*2)
-		} else {
-			b.Heading, b.HasHead = blendHeading(b.Heading, b.HasHead, heading, w)
-		}
-	}
-	return true
-}
-
-func distToPolylineXZ(path []RibbonPoint, x, z float64) float64 {
-	if len(path) == 0 {
-		return math.MaxFloat64
-	}
-	if len(path) == 1 {
-		return math.Hypot(path[0].X-x, path[0].Z-z)
-	}
-	best := math.MaxFloat64
-	for i := 0; i < len(path)-1; i++ {
-		d := distToSegmentXZ(path[i].X, path[i].Z, path[i+1].X, path[i+1].Z, x, z)
-		if d < best {
-			best = d
-		}
-	}
-	return best
-}
-
-func distToSegmentXZ(ax, az, bx, bz, px, pz float64) float64 {
-	dx, dz := bx-ax, bz-az
-	len2 := dx*dx + dz*dz
-	if len2 < 1e-9 {
-		return math.Hypot(px-ax, pz-az)
-	}
-	t := ((px-ax)*dx + (pz-az)*dz) / len2
-	if t < 0 {
-		t = 0
-	} else if t > 1 {
-		t = 1
-	}
-	return math.Hypot(px-(ax+t*dx), pz-(az+t*dz))
-}
-
-// bridgeSkippedBins fills short progress gaps when a car jumps bins (hairpin / stall telemetry).
-func bridgeSkippedBins(bins []binState, from, to int, s Sample, heading float64, hasHead bool, nowUnix int64) bool {
-	if from < 0 || to < 0 || from >= binCount || to >= binCount || from == to {
-		return false
-	}
-	// Forward along progress (including wrap near S/F).
-	delta := to - from
-	if delta < 0 {
-		delta += binCount
-	}
-	if delta <= 1 || delta > maxHoleBridge {
-		return false
-	}
-	// Lerp from previous bin center toward this sample through skipped progress bins.
-	if !bins[from].occupied {
-		return false
-	}
-	ax, ay, az := bins[from].X, bins[from].Y, bins[from].Z
-	changed := false
-	for step := 1; step < delta; step++ {
-		i := (from + step) % binCount
-		t := float64(step) / float64(delta)
-		x := ax*(1-t) + s.X*t
-		y := ay*(1-t) + s.Y*t
-		z := az*(1-t) + s.Z*t
-		h := heading
-		hh := hasHead
-		if bins[from].HasHead && hasHead {
-			h, hh = blendHeading(bins[from].Heading, true, heading, float64(step))
-		}
-		if absorbSample(&bins[i], x, y, z, h, hh, nowUnix, false) {
-			changed = true
-		}
-	}
-	return changed
 }

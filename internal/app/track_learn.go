@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"math"
 	"time"
 
@@ -23,6 +24,109 @@ func (a *App) openTrackLearn() {
 	}
 }
 
+// learnLoop is pipeline B ingest: ~4 Hz samples into the learner. Corridor rebuild
+// runs on Learner.StartWorker — never on emit/snapshot.
+func (a *App) learnLoop(ctx context.Context) {
+	if a.trackLearn == nil {
+		return
+	}
+	a.trackLearn.StartWorker(ctx)
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-tick.C:
+			a.ingestTrackLearn(now)
+		}
+	}
+}
+
+func (a *App) ingestTrackLearn(now time.Time) {
+	if a.trackLearn == nil || a.engine == nil {
+		return
+	}
+	snap := a.engine.Snapshot()
+	if !snap.SessionRacing || snap.Race == nil {
+		return
+	}
+	trackID := snap.Race.TrackID
+	trackName := snap.Race.TrackName
+	if trackName == "" {
+		trackName = snap.Race.Track
+	}
+	a.trackLearn.SetTrack(trackID, trackName)
+	a.trackLearn.NoteRaceEpoch(snap.RaceEpoch)
+
+	cars := a.engine.CarsForTrackLearn()
+	board := a.engine.BoardForTrackLearn()
+	samples := make([]wreckdb.Sample, 0, len(cars))
+	for _, c := range cars {
+		health := c.Health
+		status := c.Status
+		onTrack := true
+		var progress float64
+		hasProgress := false
+		lap := 0
+		hasLap := false
+		if b, ok := board[c.Slot]; ok {
+			if b.Health != 0 || health == 0 {
+				health = b.Health
+			}
+			if b.Status != 0 || status == 0 {
+				status = b.Status
+			}
+			if b.HasTrackStatus {
+				onTrack = b.TrackStatus == 0
+			}
+			if b.HasProgress {
+				progress = b.Progress
+				hasProgress = true
+			}
+			if b.HasLap {
+				lap = b.Lap
+				hasLap = true
+			}
+		}
+		if health == 0 {
+			continue
+		}
+		if !racefeed.ParticipantRacing(status, true) {
+			continue
+		}
+		heading, hasHeading := yawFromOrientation(c.Orientation)
+		inverted, tilt := roofFromOrientation(c.Orientation)
+		if c.Inverted {
+			inverted = true
+		}
+		if c.Tilt > tilt {
+			tilt = c.Tilt
+		}
+		samples = append(samples, wreckdb.Sample{
+			X:           c.X,
+			Y:           c.Y,
+			Z:           c.Z,
+			Speed:       c.Speed,
+			OnTrack:     onTrack,
+			Racing:      true,
+			Progress:    progress,
+			HasProgress: hasProgress,
+			Heading:     heading,
+			HasHeading:  hasHeading,
+			Lap:         lap,
+			HasLap:      hasLap,
+			Inverted:    inverted,
+			TiltDeg:     tilt,
+			Slot:        c.Slot,
+			Updated:     c.Updated,
+		})
+	}
+	a.trackLearn.Ingest(samples, now)
+}
+
+// enrichTrackLearn attaches last-good ribbons to the snapshot (read-only).
+// No ingest / no corridor work — pipeline A/C stay smooth.
 func (a *App) enrichTrackLearn(snap *racefeed.Snapshot) {
 	if a.trackLearn == nil || snap == nil {
 		return
@@ -38,70 +142,6 @@ func (a *App) enrichTrackLearn(snap *racefeed.Snapshot) {
 	a.trackLearn.SetTrack(trackID, trackName)
 	a.trackLearn.NoteRaceEpoch(snap.RaceEpoch)
 
-	if snap.SessionRacing && a.engine != nil {
-		now := time.Now()
-		// ~4 Hz ingest — snapshot loop is ~30 fps; learning every frame was the lag.
-		if a.lastLearnIngest.IsZero() || now.Sub(a.lastLearnIngest) >= 250*time.Millisecond {
-			a.lastLearnIngest = now
-			cars := a.engine.CarsForTrackLearn()
-			board := a.engine.BoardForTrackLearn()
-			samples := make([]wreckdb.Sample, 0, len(cars))
-			for _, c := range cars {
-				health := c.Health
-				status := c.Status
-				onTrack := true
-				var progress float64
-				hasProgress := false
-				if b, ok := board[c.Slot]; ok {
-					if b.Health != 0 || health == 0 {
-						health = b.Health
-					}
-					if b.Status != 0 || status == 0 {
-						status = b.Status
-					}
-					if b.HasTrackStatus {
-						onTrack = b.TrackStatus == 0
-					}
-					if b.HasProgress {
-						progress = b.Progress
-						hasProgress = true
-					}
-				}
-				if health == 0 {
-					continue
-				}
-				if !racefeed.ParticipantRacing(status, true) {
-					continue
-				}
-				heading, hasHeading := yawFromOrientation(c.Orientation)
-				inverted, tilt := roofFromOrientation(c.Orientation)
-				if c.Inverted {
-					inverted = true
-				}
-				if c.Tilt > tilt {
-					tilt = c.Tilt
-				}
-				samples = append(samples, wreckdb.Sample{
-					X:           c.X,
-					Y:           c.Y,
-					Z:           c.Z,
-					Speed:       c.Speed,
-					OnTrack:     onTrack,
-					Racing:      true,
-					Progress:    progress,
-					HasProgress: hasProgress,
-					Heading:     heading,
-					HasHeading:  hasHeading,
-					Inverted:    inverted,
-					TiltDeg:     tilt,
-					Slot:        c.Slot,
-					Updated:     c.Updated,
-				})
-			}
-			a.trackLearn.Ingest(samples, now)
-		}
-	}
-
 	info := a.trackLearn.Snapshot()
 	tl := &racefeed.TrackLearn{
 		TrackID:      info.TrackID,
@@ -109,7 +149,13 @@ func (a *App) enrichTrackLearn(snap *racefeed.Snapshot) {
 		Revision:     info.Revision,
 		BinCount:     info.BinCount,
 		SessionCount: info.SessionCount,
-		// DataDirBytes is Settings-only (App.DataDirBytes) — never on this hot path.
+		Confidence:   info.Confidence,
+		BakeReady:    info.BakeReady,
+		BakeDataURL:  info.BakeDataURL,
+		BakeMinX:     info.BakeMinX,
+		BakeMaxX:     info.BakeMaxX,
+		BakeMinZ:     info.BakeMinZ,
+		BakeMaxZ:     info.BakeMaxZ,
 	}
 	if len(info.Ribbons) > 0 {
 		tl.Ribbons = make([]racefeed.TrackLearnRibbon, len(info.Ribbons))

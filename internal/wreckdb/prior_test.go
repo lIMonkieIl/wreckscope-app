@@ -42,6 +42,14 @@ func TestPriorSnapPullsTowardSkeleton(t *testing.T) {
 	}
 }
 
+func TestPriorSegmentSnapStaysOnCenterline(t *testing.T) {
+	prior := []RibbonPoint{{X: 0, Z: 0}, {X: 0, Z: 10}, {X: 0, Z: 20}, {X: 0, Z: 30}}
+	p, d := nearestPriorOnSegment(prior, 5, 15)
+	if d > 5.1 || math.Abs(p.X) > 0.01 || math.Abs(p.Z-15) > 0.01 {
+		t.Fatalf("expected projection onto X=0 Z=15, got %+v d=%.2f", p, d)
+	}
+}
+
 func TestLoadPriorFromPreviewFS(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, 80, 40))
 	for x := 5; x < 75; x++ {
@@ -73,13 +81,15 @@ func TestLoadPriorFromPreviewFS(t *testing.T) {
 	}
 	now := time.Now()
 	for i := 0; i < 16; i++ {
+		ts := now.Add(time.Duration(i) * 40 * time.Millisecond)
 		learn.Ingest([]Sample{{
 			X: float64(i) * 5, Z: 0, Speed: 40, OnTrack: true, Racing: true,
 			Progress: float64(i) / 20, HasProgress: true,
-			Heading: 0, HasHeading: true, Slot: 1, Updated: now,
-		}}, now)
+			Heading: 0, HasHeading: true, Slot: 1, Updated: ts,
+		}}, ts)
 	}
-	learn.ensurePriorFitLocked()
+	// Rebuild fits prior from journeys.
+	learn.rebuildLocked()
 	if !learn.prior.fitted || len(learn.prior.Pts) < 8 {
 		t.Fatal("prior failed to fit to telemetry")
 	}

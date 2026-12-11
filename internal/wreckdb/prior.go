@@ -9,10 +9,11 @@ import (
 )
 
 const (
-	priorSnapBlend   = 0.42 // pull ribbon toward PNG skeleton (soft, not ground truth)
-	priorActivateR   = 22.0 // metres: telemetry near prior activates that span
+	priorSnapBlend   = 0.32 // soft pull toward PNG centerline — never ground truth
+	priorActivateR   = 16.0 // metres: telemetry near prior may snap
 	priorMinWorldPts = 10   // need some driven samples before fitting PNG→world
 	priorLumaCut     = 40   // PNG track lines are bright on dark
+	priorMaxMeanDist = 12.0 // tighter gate — refuse bad PNG fits before trail geometry warps
 )
 
 // priorSkeleton is a soft layout hint from the game track preview PNG.
@@ -21,7 +22,8 @@ type priorSkeleton struct {
 	Pts []RibbonPoint
 	// Pixel-space samples before fit (u=x, v=z convention in image).
 	pix []RibbonPoint
-	fitted bool
+	fitted    bool
+	validated bool // true only when priorAlignmentScore ≤ priorMaxMeanDist
 }
 
 // SetPriorFS gives the learner access to track preview PNGs (e.g. embed ui/dist track-previews).
@@ -68,55 +70,50 @@ func (l *Learner) loadPriorLocked(trackID string) {
 
 func extractPNGSkeleton(img image.Image) []RibbonPoint {
 	b := img.Bounds()
-	// Downsample grid — keep thin stroke samples, skip filled blobs if any.
-	step := 2
-	if b.Dx() > 400 {
-		step = 3
+	// Cell centroids of bright pixels → single centerline (not dual edges).
+	// Edge sampling zigzagged both sides of thick PNG strokes → scalloped ribbons.
+	cell := 4
+	if b.Dx() > 500 || b.Dy() > 500 {
+		cell = 5
 	}
-	var pts []RibbonPoint
-	for y := b.Min.Y; y < b.Max.Y; y += step {
-		for x := b.Min.X; x < b.Max.X; x += step {
+	type acc struct {
+		sx, sy float64
+		n      int
+	}
+	cells := make(map[[2]int]*acc, 512)
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
 			r, g, bl, a := img.At(x, y).RGBA()
 			if a < 0x4000 {
 				continue
 			}
-			// 16-bit channels → luma
 			luma := (r*299 + g*587 + bl*114) / 1000 / 256
 			if luma < uint32(priorLumaCut) {
 				continue
 			}
-			// Prefer edge-ish pixels (neighbour darker) so ear interiors don't dominate.
-			if !pngEdgeish(img, x, y, step) {
-				continue
+			k := [2]int{(x - b.Min.X) / cell, (y - b.Min.Y) / cell}
+			c := cells[k]
+			if c == nil {
+				c = &acc{}
+				cells[k] = c
 			}
-			pts = append(pts, RibbonPoint{X: float64(x), Z: float64(y)})
+			c.sx += float64(x)
+			c.sy += float64(y)
+			c.n++
 		}
+	}
+	minN := cell // need a real stroke through the cell, not speckles
+	pts := make([]RibbonPoint, 0, len(cells))
+	for _, c := range cells {
+		if c.n < minN {
+			continue
+		}
+		pts = append(pts, RibbonPoint{
+			X: c.sx / float64(c.n),
+			Z: c.sy / float64(c.n),
+		})
 	}
 	return pts
-}
-
-func pngEdgeish(img image.Image, x, y, step int) bool {
-	b := img.Bounds()
-	r, g, bl, _ := img.At(x, y).RGBA()
-	self := float64((r*299 + g*587 + bl*114) / 1000 / 256)
-	darker := 0
-	for _, d := range [][2]int{{-step, 0}, {step, 0}, {0, -step}, {0, step}} {
-		nx, ny := x+d[0], y+d[1]
-		if nx < b.Min.X || ny < b.Min.Y || nx >= b.Max.X || ny >= b.Max.Y {
-			darker++
-			continue
-		}
-		rr, gg, bb, aa := img.At(nx, ny).RGBA()
-		if aa < 0x4000 {
-			darker++
-			continue
-		}
-		luma := float64((rr*299 + gg*587 + bb*114) / 1000 / 256)
-		if luma < self-18 {
-			darker++
-		}
-	}
-	return darker >= 1
 }
 
 func bboxOf(pts []RibbonPoint) (minX, maxX, minZ, maxZ float64) {
@@ -252,111 +249,120 @@ func worldSamplesFromBins(bins []binState) []RibbonPoint {
 	return out
 }
 
-func (l *Learner) ensurePriorFitLocked() {
-	if l.prior == nil || l.prior.fitted || len(l.prior.pix) < 24 {
-		return
+// ensurePriorFitLocked is a no-op stub — v2 fits prior from journeys in learn.go.
+func (l *Learner) ensurePriorFitLocked() {}
+
+// nearestPriorOnSegment projects (x,z) onto the prior polyline (not raw vertices).
+// Vertex nearest-neighbour zigzagged dual edges; segment projection stays on-centerline.
+func nearestPriorOnSegment(prior []RibbonPoint, x, z float64) (RibbonPoint, float64) {
+	best := RibbonPoint{X: x, Z: z}
+	bestD := math.MaxFloat64
+	if len(prior) == 1 {
+		d := math.Hypot(prior[0].X-x, prior[0].Z-z)
+		return prior[0], d
 	}
-	world := worldSamplesFromBins(l.bins)
-	if len(world) < priorMinWorldPts {
-		return
+	for i := 0; i < len(prior)-1; i++ {
+		ax, az := prior[i].X, prior[i].Z
+		bx, bz := prior[i+1].X, prior[i+1].Z
+		dx, dz := bx-ax, bz-az
+		len2 := dx*dx + dz*dz
+		if len2 < 1e-9 {
+			d := math.Hypot(ax-x, az-z)
+			if d < bestD {
+				bestD = d
+				best = prior[i]
+			}
+			continue
+		}
+		t := ((x-ax)*dx + (z-az)*dz) / len2
+		if t < 0 {
+			t = 0
+		} else if t > 1 {
+			t = 1
+		}
+		px, pz := ax+t*dx, az+t*dz
+		d := math.Hypot(px-x, pz-z)
+		if d < bestD {
+			bestD = d
+			best = RibbonPoint{X: px, Y: prior[i].Y, Z: pz}
+		}
 	}
-	fitted := fitPriorToWorld(l.prior.pix, world)
-	if len(fitted) < 24 {
-		return
-	}
-	// Re-chain after similarity fit in case rotation scrambled locality slightly.
-	l.prior.Pts = orderSkeletonPolyline(fitted)
-	l.prior.fitted = true
+	return best, bestD
 }
 
-// snapRibbonToPrior gently pulls driven centerline points onto the PNG skeleton.
-// Only snaps when near an activated prior sample — no ear-interior fill.
+// priorAlignmentScore: mean nearest distance of journey samples to fitted prior (metres).
+// Lower is better. Used to refuse a bad PNG fit before snapping geometry.
+func priorAlignmentScore(prior []RibbonPoint, journeys []*Journey) float64 {
+	if len(prior) < 3 || len(journeys) == 0 {
+		return math.MaxFloat64
+	}
+	sum := 0.0
+	n := 0
+	for _, j := range journeys {
+		if j == nil {
+			continue
+		}
+		pts := decimateJourneySamples(j.Samples, journeyMinStep*1.2)
+		for _, s := range pts {
+			sum += nearestPriorDist(prior, s.X, s.Z)
+			n++
+			if n >= 200 {
+				break
+			}
+		}
+		if n >= 200 {
+			break
+		}
+	}
+	if n == 0 {
+		return math.MaxFloat64
+	}
+	return sum / float64(n)
+}
+
+func priorSnapBlendForSessions(sessions int) float64 {
+	w := priorSnapBlend
+	if sessions >= 5 {
+		w = 0.40
+	} else if sessions >= 3 {
+		w = 0.36
+	} else if sessions >= 2 {
+		w = 0.33
+	}
+	return w
+}
+
+// snapRibbonToPrior gently pulls driven centerline onto the PNG skeleton (segment project).
 func snapRibbonToPrior(pts []RibbonPoint, prior []RibbonPoint) []RibbonPoint {
-	if len(pts) < 2 || len(prior) < 3 {
+	return snapRibbonToPriorWeighted(pts, prior, priorSnapBlend)
+}
+
+func snapRibbonToPriorWeighted(pts []RibbonPoint, prior []RibbonPoint, blend float64) []RibbonPoint {
+	if len(pts) < 2 || len(prior) < 3 || blend <= 0 {
 		return pts
+	}
+	if blend > 0.45 {
+		blend = 0.45
 	}
 	out := make([]RibbonPoint, len(pts))
 	for i, p := range pts {
-		np, d := nearestPriorPoint(prior, p.X, p.Z)
+		np, d := nearestPriorOnSegment(prior, p.X, p.Z)
 		if d > priorActivateR {
 			out[i] = p
 			continue
 		}
-		// Closer → stronger snap, but always soft.
-		w := priorSnapBlend * (1 - d/priorActivateR)
-		if w < 0.12 {
-			w = 0.12
+		w := blend * (1 - d/priorActivateR)
+		if w < 0.06 {
+			w = 0.06
+		}
+		if w > blend {
+			w = blend
 		}
 		out[i] = RibbonPoint{
 			X: p.X*(1-w) + np.X*w,
 			Y: p.Y,
 			Z: p.Z*(1-w) + np.Z*w,
 		}
-	}
-	return out
-}
-
-// activatePriorRibbon returns a thin grow-as-driven stroke along the PNG skeleton
-// wherever telemetry has approached — avoids messy telemetry blobs when prior fits.
-func activatePriorRibbon(prior, driven []RibbonPoint) []RibbonPoint {
-	if len(prior) < 24 || len(driven) < 4 {
-		return nil
-	}
-	// Mark prior samples near any driven point.
-	on := make([]bool, len(prior))
-	active := 0
-	step := 1
-	if len(driven) > 80 {
-		step = len(driven) / 80
-	}
-	for i := 0; i < len(driven); i += step {
-		d := driven[i]
-		for j, p := range prior {
-			if on[j] {
-				continue
-			}
-			if math.Hypot(p.X-d.X, p.Z-d.Z) <= priorActivateR {
-				on[j] = true
-				active++
-			}
-		}
-	}
-	if active < 8 {
-		return nil
-	}
-	// Emit contiguous runs as one polyline (gaps stay open — grow-as-driven).
-	out := make([]RibbonPoint, 0, active)
-	gap := 0
-	for i, p := range prior {
-		if !on[i] {
-			gap++
-			continue
-		}
-		if gap > 6 && len(out) > 0 {
-			// Large undriven gap — keep stroke continuous only for small holes.
-			// Skip connecting across big undriven spans by inserting nothing;
-			// caller uses a single path, so just don't bridge: drop isolated crumbs.
-		}
-		gap = 0
-		out = append(out, p)
-	}
-	if len(out) < 8 {
-		return nil
-	}
-	// Decimate for wire/UI cost.
-	if len(out) > 220 {
-		dec := make([]RibbonPoint, 0, 220)
-		stride := len(out) / 200
-		if stride < 1 {
-			stride = 1
-		}
-		for i := 0; i < len(out); i += stride {
-			dec = append(dec, out[i])
-		}
-		if dec[len(dec)-1] != out[len(out)-1] {
-			dec = append(dec, out[len(out)-1])
-		}
-		out = dec
 	}
 	return out
 }

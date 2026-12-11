@@ -77,8 +77,7 @@ type App struct {
 	urgentCount int
 
 	// Persistent track auto-learn (WR-73) → %AppData%\WreckScope\wreckscope.db
-	trackLearn      *wreckdb.Learner
-	lastLearnIngest time.Time
+	trackLearn *wreckdb.Learner
 }
 
 func New(assets embed.FS) *App {
@@ -135,7 +134,7 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 
 	a.lan = a.engine.Settings().LanEnabled
 
-	a.wg.Add(3)
+	a.wg.Add(4)
 	go func() {
 		defer a.wg.Done()
 		a.listenUDP(runCtx)
@@ -147,6 +146,10 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 	go func() {
 		defer a.wg.Done()
 		a.emitLoop(runCtx)
+	}()
+	go func() {
+		defer a.wg.Done()
+		a.learnLoop(runCtx)
 	}()
 	if a.lan {
 		a.startLAN(runCtx)

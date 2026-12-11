@@ -4,9 +4,9 @@ import "math"
 
 const (
 	binCount = 192
-	// Close when nearly complete — small wrap gaps OK when ends are spatially near.
-	closeMinCoverage = 0.82
-	closeMaxWrapGap  = 10
+	// Close only when nearly complete AND spatially continuous (no bone-chord).
+	closeMinCoverage = 0.90
+	closeMaxWrapGap  = 6
 	// Bridge empty progress holes only when bookends are near (trail consensus).
 	maxHoleBridge      = 5
 	maxHoleBridgeScale = 1.65 // × median step
@@ -14,6 +14,10 @@ const (
 	// Keep a path of waypoints so the ribbon follows the loop, not the chord.
 	stallPathStep = 5.5
 	maxStallPath  = 28
+	// Grow-as-driven: never stroke across a gap larger than this × median step.
+	jumpBreakScale = 2.4
+	// Drop vertices that reverse sharply (sawtooth / dual-rail crosstalk).
+	spikeTurnMin = 1.85 // ~106°
 )
 
 type binState struct {
@@ -44,18 +48,45 @@ func ribbonWidthWorld(sessions int) float64 {
 }
 
 func ribbonHalfWidthWorld(sessions int) float64 {
-	// Thin stroke ribbon — fat paint reads as ear/crossover blobs.
+	// Baseline half-width; corridorRoad widens to cover the driven envelope.
 	switch {
 	case sessions >= 100:
-		return 4.5
+		return 7.0
 	case sessions >= 50:
-		return 4
+		return 6.5
 	case sessions >= 25:
-		return 3.5
+		return 6.0
 	case sessions >= 10:
-		return 3
+		return 5.5
 	default:
-		return 2.0
+		return 5.0
+	}
+}
+
+// minHitsForSession raises the draw floor with progressive confidence.
+// Weak / unreforced bins stay in the DB for later reinforce but don't warp the ribbon.
+func minHitsForSession(sessions int) int {
+	switch {
+	case sessions >= 100:
+		return 8
+	case sessions >= 50:
+		return 5
+	case sessions >= 25:
+		return 3
+	case sessions >= 10:
+		return 2
+	default:
+		return 1
+	}
+}
+
+// applyHitFloor blanks sub-floor bins on a working copy (source bins untouched).
+func applyHitFloor(bins []binState, sessions int) {
+	floor := minHitsForSession(sessions)
+	for i := range bins {
+		if bins[i].occupied && bins[i].Hits < floor {
+			bins[i].occupied = false
+		}
 	}
 }
 
@@ -408,9 +439,6 @@ func wrapGapSize(bins []binState) int {
 
 func shouldCloseLap(bins []binState, runs [][]int) bool {
 	occ := occupiedCount(bins)
-	if occ == binCount {
-		return true
-	}
 	if float64(occ)/float64(binCount) < closeMinCoverage {
 		return false
 	}
@@ -421,11 +449,18 @@ func shouldCloseLap(bins []binState, runs [][]int) bool {
 	if wrapGap > closeMaxWrapGap {
 		return false
 	}
+	med := medianAdjacentStep(bins)
+	maxJump := med * jumpBreakScale
+	if maxJump < stallPathStep*3 {
+		maxJump = stallPathStep * 3
+	}
+	if maxJump > stallPathStep*5 {
+		maxJump = stallPathStep * 5
+	}
 	// Spatial stitch check: ends near S/F must be close enough to join cleanly.
 	if bins[0].occupied && bins[binCount-1].occupied {
-		med := medianAdjacentStep(bins)
 		dist := math.Hypot(bins[0].X-bins[binCount-1].X, bins[0].Z-bins[binCount-1].Z)
-		if dist > med*maxHoleBridgeScale*2 {
+		if dist > maxJump {
 			return false
 		}
 	} else if wrapGap == 0 {
@@ -435,7 +470,75 @@ func shouldCloseLap(bins []binState, runs [][]int) bool {
 	if holeBins < 0 {
 		holeBins = 0
 	}
-	return holeBins <= closeMaxWrapGap
+	if holeBins > closeMaxWrapGap {
+		return false
+	}
+	// Do NOT refuse close on adjacent-bin spatial jumps — figure-8 crossovers are far
+	// in XZ but consecutive in lapProgress. Length/bbox tripwire (earnedClose) catches stubs.
+	return true
+}
+
+// binsBBoxDiagonal is the driven extent from occupied bins (Spotmind-style corroboration).
+func binsBBoxDiagonal(bins []binState) float64 {
+	var minX, maxX, minZ, maxZ float64
+	n := 0
+	for i := range bins {
+		if !bins[i].occupied || bins[i].Hits < 1 {
+			continue
+		}
+		if n == 0 {
+			minX, maxX = bins[i].X, bins[i].X
+			minZ, maxZ = bins[i].Z, bins[i].Z
+		} else {
+			if bins[i].X < minX {
+				minX = bins[i].X
+			}
+			if bins[i].X > maxX {
+				maxX = bins[i].X
+			}
+			if bins[i].Z < minZ {
+				minZ = bins[i].Z
+			}
+			if bins[i].Z > maxZ {
+				maxZ = bins[i].Z
+			}
+		}
+		n++
+	}
+	if n < 2 {
+		return 0
+	}
+	return math.Hypot(maxX-minX, maxZ-minZ)
+}
+
+// earnedClose: coverage hint plus length/bbox tripwire — never close a corridor crumb into a fake oval.
+func earnedClose(pts []RibbonPoint, bins []binState, coverageOK bool) bool {
+	if !coverageOK || len(pts) < 24 {
+		return false
+	}
+	d := math.Hypot(pts[0].X-pts[len(pts)-1].X, pts[0].Z-pts[len(pts)-1].Z)
+	med := medianPolylineStep(pts)
+	maxEnd := med * jumpBreakScale
+	if maxEnd < stallPathStep*3 {
+		maxEnd = stallPathStep * 3
+	}
+	if d > maxEnd {
+		return false
+	}
+	driven := binsBBoxDiagonal(bins)
+	ribSpan := pathSpanXZ(pts)
+	ribLen := polylineLength(pts)
+	if driven < stallPathStep*4 {
+		return true // tiny tracks / unit tests
+	}
+	// Stub oval: ribbon much smaller than driven pack extent.
+	if ribSpan < driven*0.55 {
+		return false
+	}
+	if ribLen < driven*1.15 {
+		return false
+	}
+	return true
 }
 
 func hitRuns(bins []binState) (runs [][]int, closed bool) {
@@ -452,6 +555,89 @@ func hitRuns(bins []binState) (runs [][]int, closed bool) {
 		}
 	}
 	return runs, false
+}
+
+// smoothCenterline kills lateral micro-wiggles that scallop a stroked ribbon.
+func smoothCenterline(pts []RibbonPoint, passes int, closed bool) []RibbonPoint {
+	if len(pts) < 3 || passes < 1 {
+		return pts
+	}
+	out := append([]RibbonPoint(nil), pts...)
+	n := len(out)
+	for p := 0; p < passes; p++ {
+		next := make([]RibbonPoint, n)
+		for i := 0; i < n; i++ {
+			if !closed && (i == 0 || i == n-1) {
+				next[i] = out[i]
+				continue
+			}
+			prev := out[(i-1+n)%n]
+			cur := out[i]
+			nxt := out[(i+1)%n]
+			next[i] = RibbonPoint{
+				X: 0.25*prev.X + 0.5*cur.X + 0.25*nxt.X,
+				Y: cur.Y,
+				Z: 0.25*prev.Z + 0.5*cur.Z + 0.25*nxt.Z,
+			}
+		}
+		out = next
+	}
+	return out
+}
+
+// decimateRibbon drops points closer than minDist (always keeps both endpoints).
+func decimateRibbon(pts []RibbonPoint, minDist float64) []RibbonPoint {
+	if len(pts) < 3 || minDist < 1 {
+		return pts
+	}
+	out := make([]RibbonPoint, 0, len(pts))
+	out = append(out, pts[0])
+	for i := 1; i < len(pts)-1; i++ {
+		prev := out[len(out)-1]
+		if math.Hypot(pts[i].X-prev.X, pts[i].Z-prev.Z) >= minDist {
+			out = append(out, pts[i])
+		}
+	}
+	last := pts[len(pts)-1]
+	if math.Hypot(last.X-out[len(out)-1].X, last.Z-out[len(out)-1].Z) >= minDist*0.35 {
+		out = append(out, last)
+	} else if len(out) == 1 {
+		// Short grow segment after bin-smooth — never collapse to a single point.
+		out = append(out, last)
+	} else {
+		out[len(out)-1] = last
+	}
+	return out
+}
+
+// pathSpanXZ is the diagonal of a stall-path bbox — large ⇒ real hairpin, not noise.
+func pathSpanXZ(path []RibbonPoint) float64 {
+	if len(path) < 2 {
+		return 0
+	}
+	minX, maxX := path[0].X, path[0].X
+	minZ, maxZ := path[0].Z, path[0].Z
+	for _, p := range path[1:] {
+		if p.X < minX {
+			minX = p.X
+		}
+		if p.X > maxX {
+			maxX = p.X
+		}
+		if p.Z < minZ {
+			minZ = p.Z
+		}
+		if p.Z > maxZ {
+			maxZ = p.Z
+		}
+	}
+	return math.Hypot(maxX-minX, maxZ-minZ)
+}
+
+// hairpinPathUseful: only expand stall waypoints when progress truly stalls on a loop.
+// Short Path noise on simple layouts zigzagged the centerline → bubbly edges.
+func hairpinPathUseful(b binState) bool {
+	return len(b.Path) >= 4 && pathSpanXZ(b.Path) >= stallPathStep*2.5
 }
 
 // densifyCenter inserts points along segments; sharper bends get denser samples.
@@ -524,8 +710,165 @@ func cloneBins(bins []binState) []binState {
 	return work
 }
 
-// buildRibbons returns solid centerline paths (open grow-as-driven, or closed at S/F).
-// Progress orders when unique; stall paths + spatial trail consensus cover loops/ears/crossovers.
+// medianPolylineStep is the median segment length of a centerline.
+func medianPolylineStep(pts []RibbonPoint) float64 {
+	if len(pts) < 2 {
+		return stallPathStep
+	}
+	steps := make([]float64, 0, len(pts)-1)
+	for i := 1; i < len(pts); i++ {
+		steps = append(steps, math.Hypot(pts[i].X-pts[i-1].X, pts[i].Z-pts[i-1].Z))
+	}
+	for i := 1; i < len(steps); i++ {
+		v := steps[i]
+		j := i
+		for j > 0 && steps[j-1] > v {
+			steps[j] = steps[j-1]
+			j--
+		}
+		steps[j] = v
+	}
+	return steps[len(steps)/2]
+}
+
+// removeSpikes drops vertices that reverse sharply (progress-bin dual-rail / crosstalk).
+func removeSpikes(pts []RibbonPoint, closed bool) []RibbonPoint {
+	if len(pts) < 4 {
+		return pts
+	}
+	out := append([]RibbonPoint(nil), pts...)
+	changed := true
+	for pass := 0; pass < 4 && changed; pass++ {
+		changed = false
+		n := len(out)
+		if n < 4 {
+			break
+		}
+		next := make([]RibbonPoint, 0, n)
+		for i := 0; i < n; i++ {
+			if !closed && (i == 0 || i == n-1) {
+				next = append(next, out[i])
+				continue
+			}
+			prev := out[(i-1+n)%n]
+			cur := out[i]
+			nxt := out[(i+1)%n]
+			d0 := math.Atan2(cur.X-prev.X, cur.Z-prev.Z)
+			d1 := math.Atan2(nxt.X-cur.X, nxt.Z-cur.Z)
+			legA := math.Hypot(cur.X-prev.X, cur.Z-prev.Z)
+			legB := math.Hypot(nxt.X-cur.X, nxt.Z-cur.Z)
+			// Sharp reverse on short legs → sawtooth tooth; drop the peak.
+			if angleDelta(d0, d1) >= spikeTurnMin && legA < stallPathStep*3 && legB < stallPathStep*3 {
+				changed = true
+				continue
+			}
+			next = append(next, cur)
+		}
+		if len(next) < 2 {
+			break
+		}
+		out = next
+	}
+	return out
+}
+
+// splitOnJumps breaks a polyline into grow-as-driven segments (no long chords).
+func splitOnJumps(pts []RibbonPoint, maxJump float64) [][]RibbonPoint {
+	if len(pts) < 2 {
+		if len(pts) == 1 {
+			return [][]RibbonPoint{pts}
+		}
+		return nil
+	}
+	if maxJump < stallPathStep*2 {
+		maxJump = stallPathStep * 2
+	}
+	var segs [][]RibbonPoint
+	cur := []RibbonPoint{pts[0]}
+	for i := 1; i < len(pts); i++ {
+		d := math.Hypot(pts[i].X-pts[i-1].X, pts[i].Z-pts[i-1].Z)
+		if d > maxJump {
+			if len(cur) >= 2 {
+				segs = append(segs, cur)
+			}
+			cur = []RibbonPoint{pts[i]}
+			continue
+		}
+		cur = append(cur, pts[i])
+	}
+	if len(cur) >= 2 {
+		segs = append(segs, cur)
+	}
+	return segs
+}
+
+func polylineLength(pts []RibbonPoint) float64 {
+	n := 0.0
+	for i := 1; i < len(pts); i++ {
+		n += math.Hypot(pts[i].X-pts[i-1].X, pts[i].Z-pts[i-1].Z)
+	}
+	return n
+}
+
+// dropTinySegments drops empty/degenerate jump-split crumbs.
+func dropTinySegments(segs [][]RibbonPoint) [][]RibbonPoint {
+	if len(segs) == 0 {
+		return segs
+	}
+	out := make([][]RibbonPoint, 0, len(segs))
+	for _, s := range segs {
+		if len(s) >= 2 {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func finishCenterline(pts []RibbonPoint, closed bool) []RibbonPoint {
+	if len(pts) < 2 {
+		return pts
+	}
+	span := pathSpanXZ(pts)
+	chord := math.Hypot(pts[len(pts)-1].X-pts[0].X, pts[len(pts)-1].Z-pts[0].Z)
+	// Loopy / hairpin geometry: light smooth so tips aren't collapsed into the chord.
+	if !closed && span > chord*1.35 && span >= stallPathStep*3 {
+		pts = decimateRibbon(pts, 4)
+		pts = smoothCenterline(pts, 1, false)
+		pts = removeSpikes(pts, false)
+		return pts
+	}
+	// Keep sparse — dense points + thick paint = rectangular stamp caterpillar.
+	med := medianPolylineStep(pts)
+	sparse := 8.0
+	if med > 0 && med < sparse {
+		sparse = med * 1.35
+		if sparse < 3 {
+			sparse = 3
+		}
+	}
+	// Short grow tips: don't over-decimate into a 2-point stub.
+	if len(pts) < 10 {
+		sparse = math.Min(sparse, 3.5)
+	}
+	orig := pts
+	pts = decimateRibbon(pts, sparse)
+	pts = smoothCenterline(pts, 3, closed)
+	pts = removeSpikes(pts, closed)
+	pts = smoothCenterline(pts, 2, closed)
+	pts = decimateRibbon(pts, math.Max(sparse*0.85, 3))
+	if len(pts) < 3 && len(orig) >= 3 {
+		// Guarantee a drawable polyline (not a 2-pt rectangle stamp).
+		mid := orig[len(orig)/2]
+		pts = []RibbonPoint{orig[0], mid, orig[len(orig)-1]}
+	}
+	if closed {
+		pts = stitchClosed(pts)
+	}
+	return pts
+}
+
+// buildRibbons: progress-binned consensus 0→1 (DST-style). Never draw stall Path.
+// Split only true teleports (spatial jump ∧ progress gap). No longest-only discard.
 func buildRibbons(
 	bins []binState,
 	sessions int,
@@ -533,65 +876,130 @@ func buildRibbons(
 	edges map[edgeKey]int,
 	prior []RibbonPoint,
 ) []RibbonPath {
+	width := ribbonWidthWorld(sessions)
+	out := make([]RibbonPath, 0, 2)
+
 	work := cloneBins(bins)
+	applyHitFloor(work, sessions)
 
 	prelim := linearRuns(work)
 	wantClose := shouldCloseLap(work, prelim)
 	fillSmallHoles(work, wantClose)
-	// Re-evaluate after consensus fill — hairpin holes often unlock a clean close.
 	prelim = linearRuns(work)
 	wantClose = shouldCloseLap(work, prelim)
-	smoothBins(work, 1, wantClose) // one cheap pass — was 3× on the hot path
+	smoothBins(work, 3, wantClose)
 
-	runs, closed := hitRuns(work)
-	width := ribbonWidthWorld(sessions)
-	out := make([]RibbonPath, 0, len(runs))
-
-	_ = trail
-	_ = edges
-
-	// Prefer PNG skeleton activated by telemetry — clean thin stroke, no pile-up blobs.
-	if len(prior) >= 24 {
-		driven := worldSamplesFromBins(work)
-		if act := activatePriorRibbon(prior, driven); len(act) >= 8 {
-			if closed {
-				act = stitchClosed(act)
+	center, binIdx := progressBinSpine(work)
+	if len(center) < 2 {
+		// Flat-progress hairpin: trail spatial walk only when bins can't order a road.
+		if line := trailSpatialChainCenterline(trail, edges, 1); len(line) >= 8 {
+			fin := finishCenterline(softSmoothOpen(removeSpikes(line, false), 2), false)
+			if len(fin) >= 3 {
+				return []RibbonPath{{Points: fin, Closed: false, Width: width}}
 			}
-			return []RibbonPath{{Points: densifyCenter(act, 5), Closed: closed, Width: width}}
+		}
+		return out
+	}
+	if len(trail) >= 12 && len(edges) >= 8 {
+		center = spliceTrailDetours(center, trail, edges)
+		// Detours insert points without bin ids — rebuild idx alignment loosely by recount.
+		if len(center) != len(binIdx) {
+			binIdx = inflateBinIdx(binIdx, len(center))
 		}
 	}
+	center = removeSpikes(center, false)
+	center = removeSpikes(center, false)
 
-	for _, run := range runs {
-		center := make([]RibbonPoint, 0, len(run)*2)
-		var prev RibbonPoint
-		hasPrev := false
-		for _, bi := range run {
-			b := work[bi]
-			if len(b.Path) >= 2 {
-				clusters := splitPathClusters(b.Path)
-				ordered := orderClusters(prev, hasPrev, clusters)
-				if len(ordered) > 0 {
-					center = append(center, ordered...)
-					prev = ordered[len(ordered)-1]
-					hasPrev = true
-					continue
-				}
-			}
-			pt := RibbonPoint{X: b.X, Y: b.Y, Z: b.Z}
-			center = append(center, pt)
-			prev = pt
-			hasPrev = true
+	med := medianPolylineStep(center)
+	maxJump := med * jumpBreakScale
+	if maxJump < stallPathStep*3 {
+		maxJump = stallPathStep * 3
+	}
+	if maxJump > stallPathStep*8 {
+		maxJump = stallPathStep * 8 // figure-8 crossover steps can be large
+	}
+	segs := dropTinySegments(splitTeleports(center, binIdx, maxJump, maxHoleBridge+1))
+	if len(segs) == 0 {
+		return out
+	}
+
+	coverageOK := wantClose && len(segs) == 1
+	for _, seg := range segs {
+		best := softSmoothOpen(seg, 2)
+		best = snapRibbonToPrior(best, prior)
+		canClose := earnedClose(best, work, coverageOK)
+		fin := finishCenterline(best, canClose)
+		if len(fin) >= 2 {
+			out = append(out, RibbonPath{Points: fin, Closed: canClose, Width: width})
 		}
-		if len(center) < 2 {
+	}
+	return out
+}
+
+// progressBinSpine: occupied bins in lapProgress order (0→1) — primary any-track centerline.
+func progressBinSpine(bins []binState) (pts []RibbonPoint, binIdx []int) {
+	for i := 0; i < binCount; i++ {
+		if !bins[i].occupied || bins[i].Hits < 1 {
 			continue
 		}
-		center = snapRibbonToPrior(center, prior)
-		center = densifyCenter(center, 4)
-		runClosed := closed
-		if runClosed {
-			center = stitchClosed(center)
+		pts = append(pts, RibbonPoint{X: bins[i].X, Y: bins[i].Y, Z: bins[i].Z})
+		binIdx = append(binIdx, i)
+	}
+	return pts, binIdx
+}
+
+// splitTeleports splits only when spatial jump AND progress-bin gap (empty progress).
+// Adjacent progress bins with a large XZ step (figure-8 crossover) stay connected.
+func splitTeleports(pts []RibbonPoint, binIdx []int, maxJump float64, maxBinGap int) [][]RibbonPoint {
+	if len(pts) < 2 {
+		if len(pts) == 0 {
+			return nil
 		}
-		out = append(out, RibbonPath{Points: center, Closed: runClosed, Width: width})
+		return [][]RibbonPoint{pts}
+	}
+	if len(binIdx) != len(pts) {
+		// Fallback: progress unknown — do not spatial-split (avoids bow-tie truncate).
+		return [][]RibbonPoint{pts}
+	}
+	if maxBinGap < 1 {
+		maxBinGap = 1
+	}
+	var segs [][]RibbonPoint
+	cur := []RibbonPoint{pts[0]}
+	for i := 1; i < len(pts); i++ {
+		spatial := math.Hypot(pts[i].X-pts[i-1].X, pts[i].Z-pts[i-1].Z)
+		gap := binIdx[i] - binIdx[i-1]
+		if gap < 0 {
+			gap = -gap
+		}
+		teleport := spatial > maxJump && gap > maxBinGap
+		if teleport {
+			if len(cur) >= 2 {
+				segs = append(segs, cur)
+			}
+			cur = []RibbonPoint{pts[i]}
+			continue
+		}
+		cur = append(cur, pts[i])
+	}
+	if len(cur) >= 2 {
+		segs = append(segs, cur)
+	}
+	return segs
+}
+
+// inflateBinIdx pads bin indices after trail detour inserts (best-effort; avoids false teleports).
+func inflateBinIdx(idx []int, n int) []int {
+	if n <= len(idx) {
+		return idx[:n]
+	}
+	out := make([]int, n)
+	if len(idx) == 0 {
+		return out
+	}
+	for i := 0; i < n; i++ {
+		j := i * (len(idx) - 1) / (n - 1)
+		out[i] = idx[j]
 	}
 	return out
 }

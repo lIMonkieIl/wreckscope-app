@@ -291,6 +291,225 @@ func trailGreedyArc(
 	return out
 }
 
+// trailProgressSlots is the number of progress buckets for trail→centerline
+// (DST Telemetry-style: bin by progress, take weighted mean — one point per slot).
+const trailProgressSlots = 96
+
+// trailProgressCenterline builds one road centerline from occupancy cells ordered by
+// mean lap progress (occupancy → progress-binned spine). Any-track: uses racefeed
+// lapProgress, not a hardcoded layout. Returns nil if too thin.
+func trailProgressCenterline(cells map[cellKey]*trailCell, minHits int) []RibbonPoint {
+	if len(cells) < 16 {
+		return nil
+	}
+	type acc struct {
+		sx, sy, sz float64
+		w          float64
+		n          int
+	}
+	slots := make([]acc, trailProgressSlots)
+	var minP, maxP float64
+	haveP := false
+	for _, tc := range cells {
+		if tc == nil || tc.Hits < minHits {
+			continue
+		}
+		prog, ok := meanProg(tc)
+		if !ok {
+			continue
+		}
+		if !haveP {
+			minP, maxP, haveP = prog, prog, true
+		} else {
+			if prog < minP {
+				minP = prog
+			}
+			if prog > maxP {
+				maxP = prog
+			}
+		}
+		si := int(prog * float64(trailProgressSlots))
+		if si < 0 {
+			si = 0
+		}
+		if si >= trailProgressSlots {
+			si = trailProgressSlots - 1
+		}
+		w := float64(tc.Hits)
+		slots[si].sx += tc.X * w
+		slots[si].sy += tc.Y * w
+		slots[si].sz += tc.Z * w
+		slots[si].w += w
+		slots[si].n++
+	}
+	if !haveP || maxP-minP < 0.04 {
+		return nil // flat progress — hairpin Path fallback
+	}
+	out := make([]RibbonPoint, 0, trailProgressSlots)
+	for i := range slots {
+		if slots[i].n == 0 || slots[i].w < 1 {
+			continue
+		}
+		out = append(out, RibbonPoint{
+			X: slots[i].sx / slots[i].w,
+			Y: slots[i].sy / slots[i].w,
+			Z: slots[i].sz / slots[i].w,
+		})
+	}
+	if len(out) < 8 {
+		return nil
+	}
+	// Light spatial smooth (Gaussian-ish neighbour blend) — MoTeC/TRACE GPS polish.
+	out = softSmoothOpen(out, 2)
+	return out
+}
+
+// softSmoothOpen blends each interior point with neighbours (open polyline).
+func softSmoothOpen(pts []RibbonPoint, passes int) []RibbonPoint {
+	if len(pts) < 3 || passes < 1 {
+		return pts
+	}
+	cur := append([]RibbonPoint(nil), pts...)
+	for p := 0; p < passes; p++ {
+		next := make([]RibbonPoint, len(cur))
+		next[0] = cur[0]
+		next[len(cur)-1] = cur[len(cur)-1]
+		for i := 1; i < len(cur)-1; i++ {
+			next[i] = RibbonPoint{
+				X: 0.25*cur[i-1].X + 0.5*cur[i].X + 0.25*cur[i+1].X,
+				Y: 0.25*cur[i-1].Y + 0.5*cur[i].Y + 0.25*cur[i+1].Y,
+				Z: 0.25*cur[i-1].Z + 0.5*cur[i].Z + 0.25*cur[i+1].Z,
+			}
+		}
+		cur = next
+	}
+	return cur
+}
+
+// trailSpatialChainCenterline walks the trail edge graph (F1TENTH-style neighbor walk).
+// Used when progress is flat (hairpin stall) so we still get one continuous road without Path.
+func trailSpatialChainCenterline(cells map[cellKey]*trailCell, edges map[edgeKey]int, minHits int) []RibbonPoint {
+	if len(cells) < 8 || len(edges) < 6 {
+		return nil
+	}
+	if minHits < 1 {
+		minHits = 1
+	}
+	// First-pass drive: edges/hits are often 1 — still form a spine (wails3 live race).
+	minEdge := 1
+	adj := map[cellKey][]cellKey{}
+	for ek, n := range edges {
+		if n < minEdge {
+			continue
+		}
+		from, to := ek.From, ek.To
+		fc, tc := cells[from], cells[to]
+		if fc == nil || tc == nil || fc.Hits < minHits || tc.Hits < minHits {
+			continue
+		}
+		adj[from] = append(adj[from], to)
+		adj[to] = append(adj[to], from) // undirected walk for occupancy spine
+	}
+	if len(adj) < 6 {
+		return nil
+	}
+	// Prefer an endpoint (degree 1); else most-hit cell.
+	var start cellKey
+	foundEnd := false
+	bestHits := -1
+	for k, nbrs := range adj {
+		tc := cells[k]
+		if tc == nil {
+			continue
+		}
+		if len(nbrs) == 1 {
+			start = k
+			foundEnd = true
+			break
+		}
+		if tc.Hits > bestHits {
+			bestHits = tc.Hits
+			start = k
+		}
+	}
+	if !foundEnd && bestHits < 0 {
+		return nil
+	}
+	best := walkTrailGreedy(cells, adj, start)
+	// Try a few high-hit seeds; keep longest (junctions can trap one seed).
+	type seed struct {
+		k    cellKey
+		hits int
+	}
+	seeds := make([]seed, 0, len(adj))
+	for k := range adj {
+		if tc := cells[k]; tc != nil {
+			seeds = append(seeds, seed{k: k, hits: tc.Hits})
+		}
+	}
+	for i := 1; i < len(seeds); i++ {
+		v := seeds[i]
+		j := i
+		for j > 0 && seeds[j-1].hits < v.hits {
+			seeds[j] = seeds[j-1]
+			j--
+		}
+		seeds[j] = v
+	}
+	limit := 5
+	if len(seeds) < limit {
+		limit = len(seeds)
+	}
+	for i := 0; i < limit; i++ {
+		w := walkTrailGreedy(cells, adj, seeds[i].k)
+		if polylineLength(w) > polylineLength(best) {
+			best = w
+		}
+	}
+	if len(best) < 8 {
+		return nil
+	}
+	return softSmoothOpen(best, 2)
+}
+
+func walkTrailGreedy(cells map[cellKey]*trailCell, adj map[cellKey][]cellKey, start cellKey) []RibbonPoint {
+	visited := map[cellKey]bool{start: true}
+	cur := start
+	out := []RibbonPoint{}
+	if tc := cells[start]; tc != nil {
+		out = append(out, RibbonPoint{X: tc.X, Y: tc.Y, Z: tc.Z})
+	}
+	for step := 0; step < maxDetourSteps*3; step++ {
+		nbrs := adj[cur]
+		bestK := cellKey{}
+		bestScore := -1
+		found := false
+		for _, n := range nbrs {
+			if visited[n] {
+				continue
+			}
+			tc := cells[n]
+			if tc == nil {
+				continue
+			}
+			score := tc.Hits
+			if score > bestScore {
+				bestScore = score
+				bestK = n
+				found = true
+			}
+		}
+		if !found {
+			break
+		}
+		visited[bestK] = true
+		tc := cells[bestK]
+		out = append(out, RibbonPoint{X: tc.X, Y: tc.Y, Z: tc.Z})
+		cur = bestK
+	}
+	return out
+}
+
 // spliceTrailDetours replaces long progress-chords with pack trail loops/ears.
 func spliceTrailDetours(
 	pts []RibbonPoint,

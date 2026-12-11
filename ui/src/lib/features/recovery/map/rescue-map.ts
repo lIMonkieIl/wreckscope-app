@@ -1,4 +1,8 @@
-import { ribbonCenterlinePath } from './track-outline';
+import {
+	exteriorOutlineFromFills,
+	ribbonFilledPath,
+	ribbonUnionFill,
+} from './track-outline';
 import { displaySpeed } from '../speed';
 import type { RaceDetails, RecoveryCar, SpeedUnit, TelemetrySnapshot } from '../telemetry';
 
@@ -163,14 +167,42 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			...segments.map((segment) => 'M' + segment.map(project).join('L')),
 		].join('');
 	}
+	/** Coarse geom key (~8m / 2m width) — absorb most refines; rarer paint swaps. */
+	function ribbonPaintFingerprint(
+		ribbons: ReadonlyArray<{ points: Point[]; closed: boolean; width: number }>,
+	): string {
+		if (!ribbons.length) return '';
+		return ribbons
+			.map((r) => {
+				const step = Math.max(1, Math.floor(r.points.length / 16));
+				const pts: string[] = [];
+				for (let i = 0; i < r.points.length; i += step) {
+					const p = r.points[i];
+					pts.push(`${(p.x / 8) | 0},${(p.z / 8) | 0}`);
+				}
+				const last = r.points[r.points.length - 1];
+				pts.push(`${(last.x / 8) | 0},${(last.z / 8) | 0}`);
+				return `${r.closed ? 1 : 0}:${(r.width / 2) | 0}:${pts.join(';')}`;
+			})
+			.join('|');
+	}
 	const trackSamples = new Map<number, Point[]>();
 	/** Solid centerline ribbons from progress-binned learn (hit bins only). */
 	let trackRibbons: { points: Point[]; closed: boolean; width: number }[] = [];
 	let trackLearnRevision = -1;
+	/** Last-good blended road silhouette — never cleared; Moore never on rAF. */
+	let cachedRoadSilhouette: { fill: string; edge: string } | null = null;
+	let cachedRibbonRev = -1;
+	let cachedFillHash = '';
+	let roadBuildJob = 0;
+	/** Coarse ribbon fingerprint — quiet absorb when geom ≈ same. */
+	let paintedRibbonFp = '';
 	let trackBounds: Bounds | null = null,
 		selectedSlot: number | null = null,
 		followedSlot: number | null = null,
 		lastTrackRender = 0;
+	/** Last real telemetry pose per slot — hold when sample missing; never invent. */
+	const lastRealPose = new Map<number, { x: number; z: number; heading: number }>();
 	const carHeadings = new Map<number, number>(),
 		lapState = new Map<number, { lap: number }>(),
 		lapTrace = new Map<number, Point[]>();
@@ -208,10 +240,13 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		sectorPoints = [];
 		closedLap = null;
 		trackBounds = null;
+		roadBuildJob++;
 		mapProjection = null;
 		viewCenter = null;
 		cameraReady = false;
 		driverCentered = true;
+		paintedRibbonFp = '';
+		lastRealPose.clear();
 		selectedSlot = null;
 		followedSlot = null;
 		updateZoomControls(1);
@@ -260,6 +295,89 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			closedLap.length,
 			sectorFracsFromRace(latest?.race),
 		);
+	}
+	function ensureRoadPaths(learnLayer: SVGGElement, colour: string) {
+		let fillEl = learnLayer.querySelector('[data-road=fill]') as SVGPathElement | null;
+		let edgeEl = learnLayer.querySelector('[data-road=edge]') as SVGPathElement | null;
+		if (!fillEl) {
+			fillEl = node('path', {
+				'data-road': 'fill',
+				fill: colour,
+				'fill-opacity': '1',
+				'fill-rule': 'nonzero',
+				stroke: 'none',
+			}) as SVGPathElement;
+			learnLayer.append(fillEl);
+		}
+		if (!edgeEl) {
+			edgeEl = node('path', {
+				'data-road': 'edge',
+				fill: 'none',
+				stroke: 'var(--map-canvas)',
+				'stroke-opacity': '0.78',
+				'stroke-width': '0.85',
+				'stroke-linejoin': 'miter',
+				'stroke-miterlimit': '2',
+				'stroke-linecap': 'butt',
+				'vector-effect': 'non-scaling-stroke',
+			}) as SVGPathElement;
+			learnLayer.append(edgeEl);
+		}
+		fillEl.removeAttribute('display');
+		edgeEl.removeAttribute('display');
+		return { fillEl, edgeEl };
+	}
+	/**
+	 * Pipeline C: cheaper two-phase swap — never on snapshot/marker tick.
+	 * 1) Fill (Chaikin) on timeout 0 — keep old edge so transition isn't jumpy.
+	 * 2) Moore edge on idle.
+	 */
+	function scheduleRoadBuild() {
+		const job = ++roadBuildJob;
+		const ribbons = trackRibbons;
+		const rev = trackLearnRevision;
+		const idle = (
+			globalThis as unknown as {
+				requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+			}
+		).requestIdleCallback;
+		const runFill = () => {
+			if (job !== roadBuildJob) return;
+			const pieces: { d: string; half: number }[] = [];
+			for (const ribbon of ribbons) {
+				if (ribbon.points.length < 2) continue;
+				const half = Math.max(1.75, Math.min((ribbon.width || 6.0) * 0.5, 6.0));
+				const d = ribbonFilledPath(ribbon.points, depth, half, ribbon.closed);
+				if (!d) continue;
+				pieces.push({ d, half });
+			}
+			const fill = ribbonUnionFill(pieces);
+			if (job !== roadBuildJob) return;
+			if (!fill) {
+				cachedRibbonRev = rev;
+				return;
+			}
+			if (fill === cachedFillHash && cachedRoadSilhouette) {
+				cachedRibbonRev = rev;
+				return;
+			}
+			const prevEdge = cachedRoadSilhouette?.edge || '';
+			cachedFillHash = fill;
+			cachedRoadSilhouette = { fill, edge: prevEdge };
+			cachedRibbonRev = rev;
+			queueMapRedraw();
+			const runEdge = () => {
+				if (job !== roadBuildJob || fill !== cachedFillHash) return;
+				const edge = exteriorOutlineFromFills(pieces.map((p) => p.d));
+				if (job !== roadBuildJob || fill !== cachedFillHash) return;
+				if (!edge) return;
+				cachedRoadSilhouette = { fill, edge };
+				queueMapRedraw();
+			};
+			if (typeof idle === 'function') idle(runEdge, { timeout: 250 });
+			else setTimeout(runEdge, 0);
+		};
+		setTimeout(runFill, 0);
 	}
 	function updateTrackLearning(c: RecoveryCar) {
 		if (!Number.isFinite(c.x) || !Number.isFinite(c.z) || !Number.isFinite(c.lap) || c.lap < 1)
@@ -356,6 +474,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			trackBounds.minZ = Math.min(trackBounds.minZ, observed.minZ);
 			trackBounds.maxZ = Math.max(trackBounds.maxZ, observed.maxZ);
 		}
+		// Original autofit: follow growing trackBounds directly (no hysteresis / ease layer).
 		const { minX, maxX, minZ, maxZ } = trackBounds;
 		const width = mapSVG.clientWidth || 900,
 			height = mapSVG.clientHeight || 560;
@@ -363,8 +482,13 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		const followed = cars.find((car) => car.slot === followedSlot);
 		const local = cars.find(isLocalDriver);
 		const tracked = followed ?? (driverUp && driverCentered ? local : undefined);
-		const cx = tracked?.x ?? viewCenter?.x ?? (minX + maxX) / 2,
-			cz = tracked ? depth(tracked) : (viewCenter?.z ?? (minZ + maxZ) / 2);
+		const trackedReal = tracked ? lastRealPose.get(tracked.slot) : undefined;
+		const cx = trackedReal?.x ?? tracked?.x ?? viewCenter?.x ?? (minX + maxX) / 2,
+			cz = trackedReal
+				? depth({ x: trackedReal.x, y: tracked?.y ?? 0, z: trackedReal.z })
+				: tracked
+					? depth(tracked)
+					: (viewCenter?.z ?? (minZ + maxZ) / 2);
 		const targetAngle =
 			driverUp && local ? (-(carHeadings.get(local.slot) ?? 0) * Math.PI) / 180 : 0;
 		if (!cameraReady || !driverUp) {
@@ -406,31 +530,27 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		const learnLayer = element<SVGGElement>('trackLearnLayer');
 		learnLayer.setAttribute('transform', layerXF);
 		path.setAttribute('transform', layerXF);
-		path.setAttribute('opacity', hasAlert ? '.16' : elevated ? '.65' : '.34');
-		if (now - lastTrackRender > 180 || lastTrackRender === 0) {
-			learnLayer.replaceChildren();
+		const outlineOn = !!(trackRibbons.length && latest?.settings.drawTrackOutline);
+		// Trails are a separate subtle underlay when corridor is on — not a second red stack.
+		path.setAttribute(
+			'opacity',
+			hasAlert ? '.12' : outlineOn ? (elevated ? '.28' : '.18') : elevated ? '.65' : '.34',
+		);
+		// Pipeline C: paint last-good only on rAF — never Moore/learn here. Bake OFF.
+		const colour =
+			(latest?.settings.trackColour || '').trim() || 'var(--map-label)';
+		learnLayer.querySelector('[data-road=bake]')?.remove();
+		if (outlineOn && cachedRoadSilhouette) {
+			const { fillEl, edgeEl } = ensureRoadPaths(learnLayer, colour);
+			fillEl.setAttribute('fill', colour);
+			if (fillEl.getAttribute('d') !== cachedRoadSilhouette.fill)
+				fillEl.setAttribute('d', cachedRoadSilhouette.fill);
+			if (cachedRoadSilhouette.edge && edgeEl.getAttribute('d') !== cachedRoadSilhouette.edge)
+				edgeEl.setAttribute('d', cachedRoadSilhouette.edge);
+		}
+		// Outline off with no last-good: leave layer alone (never clear mid-race).
+		if (now - lastTrackRender > 250 || lastTrackRender === 0) {
 			path.replaceChildren();
-			if (trackRibbons.length && latest?.settings.drawTrackOutline) {
-				const colour =
-					(latest.settings.trackColour || '').trim() || 'var(--map-label)';
-				// Single clean centerline — solid opacity, tight width, round joins.
-				for (const ribbon of trackRibbons) {
-					const d = ribbonCenterlinePath(ribbon.points, depth, ribbon.closed);
-					if (!d) continue;
-					const w = Math.max(1.8, Math.min(ribbon.width || 3.5, 3.8));
-					learnLayer.append(
-						node('path', {
-							d,
-							fill: 'none',
-							stroke: colour,
-							'stroke-opacity': '0.88',
-							'stroke-width': String(w),
-							'stroke-linejoin': 'round',
-							'stroke-linecap': 'round',
-						}),
-					);
-				}
-			}
 			for (const [slot, h] of trackSamples) {
 				if (h.length < 2) continue;
 				const d = h
@@ -440,8 +560,12 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 					node('path', {
 						d,
 						fill: 'none',
-						stroke: ['#cc494f', '#3c8f85', '#b99b47', '#556eaa', '#a66396'][slot % 5],
-						'stroke-width': 1.25,
+						// Corridor on: cool muted strokes (not red) so road fill owns the look.
+						stroke: outlineOn
+							? ['#6a7a88', '#5c6e6a', '#7a7360', '#5a6578', '#6e5f72'][slot % 5]
+							: ['#cc494f', '#3c8f85', '#b99b47', '#556eaa', '#a66396'][slot % 5],
+						'stroke-width': outlineOn ? 0.4 : 1.25,
+						'stroke-opacity': outlineOn ? '0.2' : '1',
 						'vector-effect': 'non-scaling-stroke',
 					}),
 				);
@@ -529,10 +653,29 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		}
 		feature(finishPoint, 'START / FINISH', '#ff6268');
 		sectorPoints.forEach((p, i) => feature(p, `SECTOR ${i + 1}`, '#9ca6ad'));
+		// Markers: real telemetry only. Update last-real on valid sample; hold when sparse. No invent lerp.
+		const liveSlots = new Set<number>();
 		for (const c of cars) {
 			if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) continue;
-			const [x, y] = point(c),
-				local = isLocalDriver(c),
+			liveSlots.add(c.slot);
+			lastRealPose.set(c.slot, {
+				x: c.x,
+				z: c.z,
+				heading: carHeadings.get(c.slot) || 0,
+			});
+		}
+		for (const slot of [...lastRealPose.keys()]) {
+			if (!liveSlots.has(slot) && !cars.some((c) => c.slot === slot)) lastRealPose.delete(slot);
+		}
+		for (const c of cars) {
+			const pose =
+				Number.isFinite(c.x) && Number.isFinite(c.z)
+					? lastRealPose.get(c.slot)
+					: lastRealPose.get(c.slot);
+			if (!pose) continue;
+			const [x, y] = point({ x: pose.x, y: c.y, z: pose.z });
+			const heading = pose.heading;
+			const local = isLocalDriver(c),
 				medic = !local && medicSlots.has(c.slot),
 				special = local || medic,
 				color = local
@@ -570,7 +713,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 						: 'M0 -11 L-7 8 L0 4 L7 8 Z',
 				transform: elevated
 					? ''
-					: `translate(${x} ${y}) rotate(${(carHeadings.get(c.slot) || 0) + (cameraAngle * 180) / Math.PI})`,
+					: `translate(${x} ${y}) rotate(${heading + (cameraAngle * 180) / Math.PI})`,
 				fill: elevated ? 'none' : color,
 				stroke: elevated ? color : '#fff',
 				'stroke-width':
@@ -599,7 +742,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 							' ' +
 							y +
 							') rotate(' +
-							((carHeadings.get(c.slot) || 0) + (cameraAngle * 180) / Math.PI) +
+							(heading + (cameraAngle * 180) / Math.PI) +
 							')',
 					fill: '#fff',
 					stroke: '#163a50',
@@ -618,7 +761,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 							' ' +
 							y +
 							') rotate(' +
-							((carHeadings.get(c.slot) || 0) + (cameraAngle * 180) / Math.PI) +
+							(heading + (cameraAngle * 180) / Math.PI) +
 							')',
 					'pointer-events': 'none',
 				});
@@ -905,7 +1048,26 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			)
 				lastTrackRender = 0;
 			const learn = snapshot.trackLearn;
-			if (learn && learn.ribbons && learn.revision !== trackLearnRevision) {
+			if (learn && learn.ribbons && learn.ribbons.length && learn.revision !== trackLearnRevision) {
+				const next = learn.ribbons
+					.filter((r) => r.points?.length >= 2)
+					.map((r) => ({
+						points: r.points.map((p) => ({ x: p.x, y: p.y, z: p.z })),
+						closed: !!r.closed,
+						width: r.width || 9,
+					}));
+				trackLearnRevision = learn.revision;
+				const fp = ribbonPaintFingerprint(next);
+				if (fp !== paintedRibbonFp) {
+					trackRibbons = next;
+					paintedRibbonFp = fp;
+					// Don't force trail rebuild on road swap — that was jumpy.
+					scheduleRoadBuild();
+				} else {
+					// Quiet absorb — keep last-good silhouette on screen.
+					cachedRibbonRev = trackLearnRevision;
+				}
+			} else if (learn?.ribbons?.length && !trackRibbons.length) {
 				trackRibbons = learn.ribbons
 					.filter((r) => r.points?.length >= 2)
 					.map((r) => ({
@@ -914,10 +1076,14 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 						width: r.width || 9,
 					}));
 				trackLearnRevision = learn.revision;
-				lastTrackRender = 0;
+				paintedRibbonFp = ribbonPaintFingerprint(trackRibbons);
+				cachedRibbonRev = -1;
+				scheduleRoadBuild();
 			} else if (learn && learn.trackId !== latest?.trackLearn?.trackId) {
+				// New track: await next ribbons; keep last-good painted until swap.
 				trackRibbons = [];
 				trackLearnRevision = -1;
+				paintedRibbonFp = '';
 				lastTrackRender = 0;
 			}
 			latest = snapshot;

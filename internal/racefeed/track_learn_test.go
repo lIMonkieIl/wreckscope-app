@@ -56,4 +56,7 @@ func TestCarsForTrackLearnIncludesBotsWhenHidden(t *testing.T) {
 	if len(board) < 2 {
 		t.Fatalf("board for learn want ≥2 slots, got %d", len(board))
 	}
+	if !board[0].HasLap || board[0].Lap != 1 {
+		t.Fatalf("LearnBoard should expose lap from standings, got has=%v lap=%d", board[0].HasLap, board[0].Lap)
+	}
 }

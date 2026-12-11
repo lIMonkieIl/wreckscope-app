@@ -202,9 +202,17 @@ export interface TrackLearn {
 	revision: number;
 	binCount: number;
 	sessionCount?: number;
+	confidence?: number;
 	dataDirBytes: number;
 	/** Solid centerline ribbons (grow-as-driven; close only when lap nearly complete). */
 	ribbons?: TrackLearnRibbon[];
+	/** High-confidence baked white-mask PNG for tinted map image. */
+	bakeReady?: boolean;
+	bakeDataUrl?: string;
+	bakeMinX?: number;
+	bakeMaxX?: number;
+	bakeMinZ?: number;
+	bakeMaxZ?: number;
 }
 
 export interface TelemetrySnapshot {
