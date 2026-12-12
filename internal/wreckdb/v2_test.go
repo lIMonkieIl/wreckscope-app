@@ -257,12 +257,13 @@ func TestV2JourneysPersistAcrossSetTrack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	js, err := db2.LoadJourneys("persist-j")
+	storeID := LearnStoreID("persist-j", "PersistJ")
+	js, err := db2.LoadJourneys(storeID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(js) < 1 {
-		t.Fatal("expected persisted journeys in SQLite")
+		t.Fatalf("expected persisted journeys in SQLite under %q", storeID)
 	}
 	if len(js[0].Samples) < 8 {
 		t.Fatalf("journey samples missing: n=%d", len(js[0].Samples))

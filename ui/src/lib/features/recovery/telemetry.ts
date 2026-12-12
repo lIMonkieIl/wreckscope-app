@@ -183,7 +183,7 @@ export interface PlayerTelemetry {
 	inputExtended: { flags: number; ffbForce: number };
 }
 
-/** Persistent track auto-learn (WR-73); solid centerline ribbons when revision pushes. */
+/** Persistent track auto-learn (WR-73); ribbons only until UI acks that revision. */
 export interface TrackLearnPoint {
 	x: number;
 	y: number;
@@ -198,7 +198,10 @@ export interface TrackLearnRibbon {
 
 export interface TrackLearn {
 	trackId?: string;
+	gameTrackId?: string;
 	trackName?: string;
+	/** track-previews basename (layout-aware; may differ from gameTrackId). */
+	previewAssetId?: string;
 	revision: number;
 	binCount: number;
 	sessionCount?: number;
@@ -213,6 +216,8 @@ export interface TrackLearn {
 	bakeMaxX?: number;
 	bakeMinZ?: number;
 	bakeMaxZ?: number;
+	/** Kept bake rows for this track (show on map when > 0). */
+	bakeCount?: number;
 }
 
 export interface TelemetrySnapshot {

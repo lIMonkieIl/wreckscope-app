@@ -3,21 +3,22 @@ package wreckdb
 import "math"
 
 // Proper learn road from current telemetry:
-//   journeys → occupancy corridor (driven asphalt) → centreline + envelope width → ribbons.
-// Trails only prove samples exist; the road is the usable corridor those samples define.
-// Must work on oval, figure-8, custom — any layout journeys cover.
+//   journeys → occupancy corridor (asphalt strip) → centreline + dense-core width → ribbons.
+// Trails only prove samples exist; width hugs the dense racing core, not outer fence runoff.
+// Must work on oval, figure-8, custom — any layout journeys cover. No track-id hacks.
 
 const (
 	occCellSize           = 3.0  // finer than graph cells — keep coverage continuous
 	occMinComponent       = 12   // cells
-	corridorMaxWidth      = 16.0 // paint safety only — real width is pack extents
+	corridorMaxWidth      = 12.0 // asphalt-strip paint safety (was 16 arena/wall cover)
 	corridorMinWidth      = 2.0  // paint safety only when pack empty
-	corridorCoverPad      = 1.02 // tiny pad past pack extents
-	corridorLatPercentile = 0.92 // pack outer extent (not dense-core p75)
-	corridorLatReject     = 10.0 // metres — full pack laterals; reject far crossing arm
+	corridorCoverPad      = 1.0  // no pad past dense-core extents
+	corridorLatPercentile = 0.78 // denser core base (was 0.92 wall/runoff cover)
+	corridorLatPercentileHi = 0.85 // light promote when sessions/confidence high (still << fence)
+	corridorLatReject     = 6.0  // metres — reject runoff / outer-fence laterals (was 10)
 	corridorCollapseDist  = 5.2  // tight double-strip only; wider pinches open via X-split
-	corridorGhostAbsorb = 7.0  // mean-nearest under this → stacked same-asphalt ghost ribbon
-	corridorJoinSnap    = 28.0 // lobe↔straight end snaps (gaps at junctions)
+	corridorGhostAbsorb   = 7.0  // mean-nearest under this → stacked same-asphalt ghost ribbon
+	corridorJoinSnap      = 28.0 // lobe↔straight end snaps (gaps at junctions)
 )
 
 type occCell struct {
@@ -59,14 +60,15 @@ func corridorRoad(journeys []*Journey, sessions int) []Section {
 			}
 		}
 	}
-	// One pack corridor: median spine + full trail extent. No explode/bridge/absorb
-	// chain — that left ghosts, centre splits, and missing lobes (smoke5).
+	// Pack corridor: median spine + dense-core width. Explode bow-ties AFTER stitch
+	// so we don't rejoin X arms; elev layers stay separate (no absorb chain).
 	samples := samplesFromJourneys(usable)
 	out = dedupeOverlappingSections(out)
-	out = coverSectionsWithSamples(out, samples)
+	out = coverSectionsWithSamples(out, samples, sessions)
 	out = alignSectionsToPackMedian(out, samples)
 	out = stitchContinuousCorridors(out, corridorJoinSnap)
-	out = expandWidthToCoverPack(out, samples)
+	out = explodeSelfCrossingSections(out) // Phase C: open X / bridge bow-tie → lobes
+	out = expandWidthToCoverPack(out, samples, sessions)
 	return out
 }
 
@@ -121,8 +123,8 @@ func stitchContinuousCorridors(secs []Section, joinDist float64) []Section {
 	return out
 }
 
-// expandWidthToCoverPack: widen each corridor until driven trails sit under fill.
-func expandWidthToCoverPack(secs []Section, samples []RibbonPoint) []Section {
+// expandWidthToCoverPack: dense-core width; light session promote toward asphalt strip.
+func expandWidthToCoverPack(secs []Section, samples []RibbonPoint, sessions int) []Section {
 	if len(secs) == 0 || len(samples) == 0 {
 		return secs
 	}
@@ -136,13 +138,27 @@ func expandWidthToCoverPack(secs []Section, samples []RibbonPoint) []Section {
 		if len(near) < 4 {
 			near = filterSamplesSameElev(out[i].Points, samples)
 		}
-		// Percentile pack extents — max() would bloat on ghost outliers.
-		w := coverEnvelopeWidth(out[i].Points, near, out[i].Width)
+		w := coverEnvelopeWidth(out[i].Points, near, out[i].Width, sessions)
 		if w > out[i].Width {
 			out[i].Width = w
 		}
 	}
 	return out
+}
+
+// asphaltLatPercentile: start dense-core; nudge up with sessions (never back to fence p92).
+func asphaltLatPercentile(sessions int) float64 {
+	p := corridorLatPercentile
+	if sessions >= 10 {
+		return corridorLatPercentileHi
+	}
+	if sessions >= 5 {
+		return (corridorLatPercentile + corridorLatPercentileHi) * 0.5 // ~0.815
+	}
+	if sessions >= 3 {
+		return corridorLatPercentile + 0.02
+	}
+	return p
 }
 
 // extendEndsAlongNeighbour: after a T-snap, push the open end a few metres along
@@ -516,8 +532,8 @@ func corridorLayer(usable []*Journey, sessions int) []Section {
 			continue
 		}
 		// Full component pack extents — not a skinny owned subset.
-		width = coverEnvelopeWidth(center, compSamples, width)
-		for _, sec := range corridorEmitSections(center, width, hits, closed, compSamples) {
+		width = coverEnvelopeWidth(center, compSamples, width, sessions)
+		for _, sec := range corridorEmitSections(center, width, hits, closed, compSamples, sessions) {
 			if len(sec.Points) < graphMinSection {
 				continue
 			}
@@ -675,15 +691,14 @@ func reverseRibbon(pts []RibbonPoint) []RibbonPoint {
 }
 
 // corridorEmitSections: one continuous pack corridor (median spine + pack width).
-// Do not X-split into disconnected arcs — that left centre gaps and missing lobes.
-func corridorEmitSections(center []RibbonPoint, width float64, hits int, closed bool, samples []RibbonPoint) []Section {
-	sec := polishCorridorSection(Section{Points: center, Closed: closed, Hits: hits, Width: width}, samples)
+// X-split happens later in corridorRoad (after stitch) so lobes aren't rejoined.
+func corridorEmitSections(center []RibbonPoint, width float64, hits int, closed bool, samples []RibbonPoint, sessions int) []Section {
+	sec := polishCorridorSection(Section{Points: center, Closed: closed, Hits: hits, Width: width}, samples, sessions)
 	if len(sec.Points) < graphMinSection {
 		return nil
 	}
-	// Width from the full pack around this corridor, not a post-split owned subset.
 	near := filterSamplesSameElev(sec.Points, samplesNearSection(sec.Points, samples, corridorLatReject))
-	sec.Width = coverEnvelopeWidth(sec.Points, near, sec.Width)
+	sec.Width = coverEnvelopeWidth(sec.Points, near, sec.Width, sessions)
 	return []Section{sec}
 }
 
@@ -944,7 +959,7 @@ func corridorPackOutside(secs []Section, samples []RibbonPoint) int {
 // polishCorridorSection: dense centreline hugging the trail pack on lobes.
 // Heavy multi-pass smooth chord-cut curves (smoke4 00:04–06) — prefer pack nudge
 // + light smooth with dense verts.
-func polishCorridorSection(s Section, samples []RibbonPoint) Section {
+func polishCorridorSection(s Section, samples []RibbonPoint, sessions int) Section {
 	if len(s.Points) < 3 {
 		return s
 	}
@@ -973,7 +988,7 @@ func polishCorridorSection(s Section, samples []RibbonPoint) Section {
 	s.Points = pts
 	near = filterSamplesSameElev(s.Points, samplesNearSection(s.Points, samples, corridorLatReject))
 	ref := softSmoothOpen(append([]RibbonPoint(nil), s.Points...), 2)
-	s.Width = coverEnvelopeWidth(ref, near, 0)
+	s.Width = coverEnvelopeWidth(ref, near, 0, sessions)
 	return s
 }
 
@@ -1020,7 +1035,7 @@ func samplesOwnedBySection(secs []Section, idx int, samples []RibbonPoint) []Rib
 
 // coverSectionsWithSamples: nudge centreline toward owned pack; width from dense laterals.
 // Avoids mass sample-insert (that made jagged sausages that didn't match trail bone).
-func coverSectionsWithSamples(secs []Section, samples []RibbonPoint) []Section {
+func coverSectionsWithSamples(secs []Section, samples []RibbonPoint, sessions int) []Section {
 	if len(secs) == 0 || len(samples) == 0 {
 		return secs
 	}
@@ -1035,8 +1050,7 @@ func coverSectionsWithSamples(secs []Section, samples []RibbonPoint) []Section {
 			near = samplesNearSection(out[i].Points, samples, corridorLatReject)
 		}
 		near = filterSamplesSameElev(out[i].Points, near)
-		// Pack width from extents; nudge recenters spine onto pack median.
-		packW := coverEnvelopeWidth(out[i].Points, near, out[i].Width)
+		packW := coverEnvelopeWidth(out[i].Points, near, out[i].Width, sessions)
 		out[i].Points = nudgeCenterToPack(out[i].Points, near)
 		out[i].Points = nudgeCenterToPack(out[i].Points, near)
 		out[i].Points = softSmoothOpen(removeSpikes(out[i].Points, out[i].Closed), 3)
@@ -1051,7 +1065,7 @@ func coverSectionsWithSamples(secs []Section, samples []RibbonPoint) []Section {
 		}
 		near = filterSamplesSameElev(out[i].Points, near)
 		ref := softSmoothOpen(append([]RibbonPoint(nil), out[i].Points...), 5)
-		w := coverEnvelopeWidth(ref, near, packW)
+		w := coverEnvelopeWidth(ref, near, packW, sessions)
 		if packW > w {
 			w = packW
 		}
@@ -1135,7 +1149,7 @@ func filterSamplesSameElev(sec []RibbonPoint, samples []RibbonPoint) []RibbonPoi
 	sy := medianPolylineY(sec)
 	out := make([]RibbonPoint, 0, len(samples))
 	for _, p := range samples {
-		if math.Abs(p.Y-sy) <= elevSepMetres*0.55 {
+		if math.Abs(p.Y-sy) <= elevSepMetres*0.45 {
 			out = append(out, p)
 		}
 	}
@@ -1598,9 +1612,9 @@ func closedAntiParallelPinch(pts []RibbonPoint) bool {
 	return false
 }
 
-// coverEnvelopeWidth: per-section width from trail-pack outer extents (percentile).
-// No global metres floor — only paint-safety clamp when pack empty / insane.
-func coverEnvelopeWidth(center []RibbonPoint, samples []RibbonPoint, fallback float64) float64 {
+// coverEnvelopeWidth: per-section width from dense-core laterals (percentile).
+// Asphalt strip: ignore runoff beyond corridorLatReject; session nudge toward strip not fence.
+func coverEnvelopeWidth(center []RibbonPoint, samples []RibbonPoint, fallback float64, sessions int) float64 {
 	if len(center) < 2 {
 		return clampCorridorWidth(fallback)
 	}
@@ -1615,8 +1629,19 @@ func coverEnvelopeWidth(center []RibbonPoint, samples []RibbonPoint, fallback fl
 	if len(dists) == 0 {
 		return clampCorridorWidth(fallback)
 	}
-	// Pack extents: outer percentile of absolute laterals × 2.
-	p := percentileFloat(dists, corridorLatPercentile)
+	// Prefer mid-laterals so on-spine zeros don't collapse width to min;
+	// still ignore runoff beyond corridorLatReject (already filtered).
+	mids := make([]float64, 0, len(dists))
+	for _, d := range dists {
+		if d >= 0.45 {
+			mids = append(mids, d)
+		}
+	}
+	use := dists
+	if len(mids) >= 6 {
+		use = mids
+	}
+	p := percentileFloat(use, asphaltLatPercentile(sessions))
 	return clampCorridorWidth(p * 2 * corridorCoverPad)
 }
 
@@ -1861,9 +1886,9 @@ func clampCorridorWidth(w float64) float64 {
 	return w
 }
 
-// ensureDrivenCover: after blend/prior, restore asphalt under every driven sample.
+// ensureDrivenCover: after blend/prior, restore dense-core width under owned pack.
 func ensureDrivenCover(secs []Section, journeys []*Journey) []Section {
-	return coverSectionsWithSamples(secs, samplesFromJourneys(journeys))
+	return coverSectionsWithSamples(secs, samplesFromJourneys(journeys), 1)
 }
 
 func maxInt(a, b int) int {

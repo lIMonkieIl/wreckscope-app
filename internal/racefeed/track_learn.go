@@ -1,16 +1,19 @@
 package racefeed
 
-// TrackLearn is durable footprint metadata (+ ribbon paths when revision pushes).
+// TrackLearn is durable footprint metadata (+ ribbon paths until UI acks revision).
 type TrackLearn struct {
-	TrackID      string `json:"trackId,omitempty"`
-	TrackName    string `json:"trackName,omitempty"`
-	Revision     uint64 `json:"revision"`
-	BinCount     int    `json:"binCount"`
-	SessionCount int    `json:"sessionCount,omitempty"`
-	Confidence   float64 `json:"confidence,omitempty"`
+	TrackID        string `json:"trackId,omitempty"`        // learn/store key (may be id#slug)
+	GameTrackID    string `json:"gameTrackId,omitempty"`    // raw Session.trackId
+	TrackName      string `json:"trackName,omitempty"`
+	PreviewAssetID string `json:"previewAssetId,omitempty"` // track-previews basename
+	Revision       uint64 `json:"revision"`
+	BinCount       int    `json:"binCount"`
+	SessionCount   int    `json:"sessionCount,omitempty"`
+	Confidence     float64 `json:"confidence,omitempty"`
 	// Deprecated on live snapshots — Settings calls App.DataDirBytes instead.
 	DataDirBytes int64              `json:"dataDirBytes,omitempty"`
-	Ribbons      []TrackLearnRibbon `json:"ribbons,omitempty"`
+	// Ribbons omitted once UI AckTrackLearnRevision matches Revision (Stage 2 lite).
+	Ribbons []TrackLearnRibbon `json:"ribbons,omitempty"`
 	// Bake: white-mask PNG (data URL) + world AABB for map image + colour tint.
 	BakeReady   bool    `json:"bakeReady,omitempty"`
 	BakeDataURL string  `json:"bakeDataUrl,omitempty"`
@@ -18,6 +21,7 @@ type TrackLearn struct {
 	BakeMaxX    float64 `json:"bakeMaxX,omitempty"`
 	BakeMinZ    float64 `json:"bakeMinZ,omitempty"`
 	BakeMaxZ    float64 `json:"bakeMaxZ,omitempty"`
+	BakeCount   int     `json:"bakeCount,omitempty"` // kept bake rows for this track
 }
 
 // TrackLearnRibbon is a solid centerline ribbon (open grow-as-driven, or closed at S/F).

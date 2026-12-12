@@ -3,10 +3,20 @@ import {
 	ribbonFilledPath,
 	ribbonUnionFill,
 } from './track-outline';
+import { bakeOverlayReady, bakeTintColour, type TrackBakeMeta } from './track-bake';
+import { ackTrackLearnRevision } from '../client';
 import { displaySpeed } from '../speed';
 import type { RaceDetails, RecoveryCar, SpeedUnit, TelemetrySnapshot } from '../telemetry';
 
 type Point = { x: number; y?: number; z: number };
+
+/** Survives map remount so omitted ribbon payloads can still paint last-good. */
+type HeldTrackLearn = {
+	trackId: string;
+	revision: number;
+	ribbons: { points: Point[]; closed: boolean; width: number }[];
+};
+let heldTrackLearn: HeldTrackLearn | null = null;
 type ScreenPoint = { x: number; y: number };
 type Bounds = { minX: number; maxX: number; minZ: number; maxZ: number };
 type TrackMarker = Point & { heading: number };
@@ -190,13 +200,34 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 	/** Solid centerline ribbons from progress-binned learn (hit bins only). */
 	let trackRibbons: { points: Point[]; closed: boolean; width: number }[] = [];
 	let trackLearnRevision = -1;
-	/** Last-good blended road silhouette — never cleared; Moore never on rAF. */
+	/** Last-good blended road silhouette — never cleared mid-race (same track); Moore never on rAF. */
 	let cachedRoadSilhouette: { fill: string; edge: string } | null = null;
 	let cachedRibbonRev = -1;
 	let cachedFillHash = '';
 	let roadBuildJob = 0;
 	/** Coarse ribbon fingerprint — quiet absorb when geom ≈ same. */
 	let paintedRibbonFp = '';
+	/** Phase E bake overlay (published mask + tint). Never used to hide live SVG. */
+	let heldBake: TrackBakeMeta | null = null;
+	/** Drop painted road immediately on track switch (not mid-race same-track publish). */
+	function clearTrackRoadPaint() {
+		roadBuildJob++;
+		cachedRoadSilhouette = null;
+		cachedFillHash = '';
+		cachedRibbonRev = -1;
+		paintedRibbonFp = '';
+		heldBake = null;
+		try {
+			const learnLayer = element<SVGGElement>('trackLearnLayer');
+			learnLayer.querySelector('[data-road=bake]')?.remove();
+			learnLayer.querySelector('[data-road=fill]')?.remove();
+			learnLayer.querySelector('[data-road=edge]')?.remove();
+			const defs = learnLayer.querySelector('defs[data-road=bake-defs]');
+			defs?.remove();
+		} catch {
+			/* map nodes may be gone during teardown */
+		}
+	}
 	let trackBounds: Bounds | null = null,
 		selectedSlot: number | null = null,
 		followedSlot: number | null = null,
@@ -296,6 +327,14 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			sectorFracsFromRace(latest?.race),
 		);
 	}
+	/** Bottom → top: road/bake under trails under features under car markers/labels. */
+	function ensureMapPaintOrder() {
+		const learn = element<SVGGElement>('trackLearnLayer');
+		const trails = element<SVGGElement>('pathLayer');
+		const features = element<SVGGElement>('trackFeatureLayer');
+		const cars = element<SVGGElement>('carLayer');
+		mapSVG.append(learn, trails, features, cars);
+	}
 	function ensureRoadPaths(learnLayer: SVGGElement, colour: string) {
 		let fillEl = learnLayer.querySelector('[data-road=fill]') as SVGPathElement | null;
 		let edgeEl = learnLayer.querySelector('[data-road=edge]') as SVGPathElement | null;
@@ -307,6 +346,8 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 				'fill-rule': 'nonzero',
 				stroke: 'none',
 			}) as SVGPathElement;
+			learnLayer.append(fillEl);
+		} else if (fillEl.parentNode !== learnLayer) {
 			learnLayer.append(fillEl);
 		}
 		if (!edgeEl) {
@@ -322,10 +363,93 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 				'vector-effect': 'non-scaling-stroke',
 			}) as SVGPathElement;
 			learnLayer.append(edgeEl);
+		} else if (edgeEl.parentNode !== learnLayer) {
+			learnLayer.append(edgeEl);
 		}
+		// smoke15: never hide SVG for bake — always keep fill/edge paintable.
 		fillEl.removeAttribute('display');
 		edgeEl.removeAttribute('display');
 		return { fillEl, edgeEl };
+	}
+	/**
+	 * Phase E: tinted published bake under the live SVG fill.
+	 * Uses feFlood+feComposite (not SVG mask) so WebView won't composite above carLayer.
+	 * Additive only — if bake fails, SVG road still paints.
+	 */
+	function ensureBakeOverlay(learnLayer: SVGGElement, colour: string, bake: TrackBakeMeta) {
+		const tint = bakeTintColour(colour);
+		const x = bake.minX;
+		const y = -bake.maxZ;
+		const w = bake.maxX - bake.minX;
+		const h = bake.maxZ - bake.minZ;
+		if (!(w > 0 && h > 0 && bake.src)) {
+			learnLayer.querySelector('[data-road=bake]')?.remove();
+			learnLayer.querySelector('defs[data-road=bake-defs]')?.remove();
+			return;
+		}
+		let defs = learnLayer.querySelector('defs[data-road=bake-defs]') as SVGDefsElement | null;
+		if (!defs) {
+			defs = node('defs', { 'data-road': 'bake-defs' }) as SVGDefsElement;
+			learnLayer.insertBefore(defs, learnLayer.firstChild);
+		}
+		const filterId = 'wf2-track-bake-tint';
+		let filter = defs.querySelector('#' + filterId) as SVGFilterElement | null;
+		if (!filter) {
+			filter = node('filter', {
+				id: filterId,
+				x: '0',
+				y: '0',
+				width: '100%',
+				height: '100%',
+				'color-interpolation-filters': 'sRGB',
+			}) as SVGFilterElement;
+			const flood = node('feFlood', { result: 'flood' }) as SVGElement;
+			flood.setAttribute('flood-color', tint);
+			filter.append(flood);
+			filter.append(
+				node('feComposite', {
+					in: 'flood',
+					in2: 'SourceAlpha',
+					operator: 'in',
+				}),
+			);
+			defs.append(filter);
+		} else {
+			const flood = filter.querySelector('feFlood');
+			flood?.setAttribute('flood-color', tint);
+		}
+		let bakeEl = learnLayer.querySelector('[data-road=bake]') as SVGImageElement | null;
+		if (!bakeEl) {
+			bakeEl = node('image', {
+				'data-road': 'bake',
+				x,
+				y,
+				width: w,
+				height: h,
+				preserveAspectRatio: 'none',
+				filter: `url(#${filterId})`,
+				'pointer-events': 'none',
+			}) as SVGImageElement;
+			const fillEl = learnLayer.querySelector('[data-road=fill]');
+			if (fillEl) learnLayer.insertBefore(bakeEl, fillEl);
+			else learnLayer.append(bakeEl);
+		} else {
+			if (bakeEl.parentNode !== learnLayer) {
+				const fillEl = learnLayer.querySelector('[data-road=fill]');
+				if (fillEl) learnLayer.insertBefore(bakeEl, fillEl);
+				else learnLayer.append(bakeEl);
+			}
+			bakeEl.setAttribute('x', String(x));
+			bakeEl.setAttribute('y', String(y));
+			bakeEl.setAttribute('width', String(w));
+			bakeEl.setAttribute('height', String(h));
+			bakeEl.setAttribute('filter', `url(#${filterId})`);
+			bakeEl.removeAttribute('mask');
+		}
+		if (bakeEl.getAttribute('href') !== bake.src) {
+			bakeEl.setAttribute('href', bake.src);
+			bakeEl.setAttributeNS('http://www.w3.org/1999/xlink', 'href', bake.src);
+		}
 	}
 	/**
 	 * Pipeline C: cheaper two-phase swap — never on snapshot/marker tick.
@@ -536,10 +660,10 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			'opacity',
 			hasAlert ? '.12' : outlineOn ? (elevated ? '.28' : '.18') : elevated ? '.65' : '.34',
 		);
-		// Pipeline C: paint last-good only on rAF — never Moore/learn here. Bake OFF.
+		// Pipeline C: paint last-good only on rAF — never Moore/learn here.
+		// Phase E: optional bake overlay under SVG; never hide live fill/edge.
 		const colour =
 			(latest?.settings.trackColour || '').trim() || 'var(--map-label)';
-		learnLayer.querySelector('[data-road=bake]')?.remove();
 		if (outlineOn && cachedRoadSilhouette) {
 			const { fillEl, edgeEl } = ensureRoadPaths(learnLayer, colour);
 			fillEl.setAttribute('fill', colour);
@@ -548,6 +672,13 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			if (cachedRoadSilhouette.edge && edgeEl.getAttribute('d') !== cachedRoadSilhouette.edge)
 				edgeEl.setAttribute('d', cachedRoadSilhouette.edge);
 		}
+		if (outlineOn && !elevated && heldBake && bakeOverlayReady(heldBake, { bakeReady: true })) {
+			ensureBakeOverlay(learnLayer, colour, heldBake);
+		} else {
+			learnLayer.querySelector('[data-road=bake]')?.remove();
+			learnLayer.querySelector('defs[data-road=bake-defs]')?.remove();
+		}
+		ensureMapPaintOrder();
 		// Outline off with no last-good: leave layer alone (never clear mid-race).
 		if (now - lastTrackRender > 250 || lastTrackRender === 0) {
 			path.replaceChildren();
@@ -607,6 +738,49 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			),
 		);
 		features.append(compass);
+		// Bottom-right learn HUD: confidence toward bake gate; bakes kept when > 0.
+		const learnHud = latest?.trackLearn;
+		if (learnHud?.trackId) {
+			const conf = Number(learnHud.confidence ?? 0);
+			const bakeKept = Math.max(0, Math.floor(Number(learnHud.bakeCount ?? 0)));
+			const hud = node('g', {
+				transform: 'translate(' + (width - 10) + ' ' + (height - 58) + ')',
+				'pointer-events': 'none',
+			});
+			let y = 0;
+			if (bakeKept > 0) {
+				hud.append(
+					node(
+						'text',
+						{
+							x: 0,
+							y: y,
+							'text-anchor': 'end',
+							fill: 'var(--map-label)',
+							'font-size': 11,
+							'font-family': 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+						},
+						'bakes ' + bakeKept,
+					),
+				);
+				y += 14;
+			}
+			hud.append(
+				node(
+					'text',
+					{
+						x: 0,
+						y: y,
+						'text-anchor': 'end',
+						fill: 'var(--map-label)',
+						'font-size': 11,
+						'font-family': 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+					},
+					'confidence ' + (Number.isFinite(conf) ? conf.toFixed(2) : '0.00'),
+				),
+			);
+			features.append(hud);
+		}
 		function feature(p: TrackMarker | null, text: string, color: string) {
 			if (!p) return;
 			const [fx, fy] = point(p);
@@ -814,6 +988,8 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 				redrawMap();
 			});
 		}
+		// Keep markers/labels above road fill + bake tint every frame.
+		ensureMapPaintOrder();
 	}
 
 	function redrawMap() {
@@ -1048,6 +1224,27 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			)
 				lastTrackRender = 0;
 			const learn = snapshot.trackLearn;
+			const learnTrackId = learn?.trackId || '';
+			if (
+				learn?.bakeDataUrl &&
+				learn.bakeReady &&
+				Number.isFinite(learn.bakeMinX) &&
+				Number.isFinite(learn.bakeMaxX) &&
+				Number.isFinite(learn.bakeMinZ) &&
+				Number.isFinite(learn.bakeMaxZ)
+			) {
+				heldBake = {
+					trackId: learnTrackId,
+					revision: learn.revision,
+					confidence: learn.confidence ?? 0,
+					sessions: learn.sessionCount,
+					minX: learn.bakeMinX as number,
+					maxX: learn.bakeMaxX as number,
+					minZ: learn.bakeMinZ as number,
+					maxZ: learn.bakeMaxZ as number,
+					src: learn.bakeDataUrl,
+				};
+			}
 			if (learn && learn.ribbons && learn.ribbons.length && learn.revision !== trackLearnRevision) {
 				const next = learn.ribbons
 					.filter((r) => r.points?.length >= 2)
@@ -1057,6 +1254,8 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 						width: r.width || 9,
 					}));
 				trackLearnRevision = learn.revision;
+				heldTrackLearn = { trackId: learnTrackId, revision: learn.revision, ribbons: next };
+				void ackTrackLearnRevision(learn.revision);
 				const fp = ribbonPaintFingerprint(next);
 				if (fp !== paintedRibbonFp) {
 					trackRibbons = next;
@@ -1076,14 +1275,39 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 						width: r.width || 9,
 					}));
 				trackLearnRevision = learn.revision;
+				heldTrackLearn = {
+					trackId: learnTrackId,
+					revision: learn.revision,
+					ribbons: trackRibbons,
+				};
+				void ackTrackLearnRevision(learn.revision);
 				paintedRibbonFp = ribbonPaintFingerprint(trackRibbons);
 				cachedRibbonRev = -1;
 				scheduleRoadBuild();
+			} else if (
+				learn &&
+				!learn.ribbons?.length &&
+				heldTrackLearn &&
+				heldTrackLearn.trackId === learnTrackId &&
+				heldTrackLearn.revision === learn.revision
+			) {
+				// Stage 2 lite: payload omitted; reuse held last-good.
+				if (!trackRibbons.length) {
+					trackRibbons = heldTrackLearn.ribbons;
+					trackLearnRevision = heldTrackLearn.revision;
+					paintedRibbonFp = ribbonPaintFingerprint(trackRibbons);
+					cachedRibbonRev = -1;
+					scheduleRoadBuild();
+				} else {
+					trackLearnRevision = learn.revision;
+				}
+				void ackTrackLearnRevision(learn.revision);
 			} else if (learn && learn.trackId !== latest?.trackLearn?.trackId) {
-				// New track: await next ribbons; keep last-good painted until swap.
+				// New track: drop old road immediately (never-clear is same-track only).
 				trackRibbons = [];
 				trackLearnRevision = -1;
-				paintedRibbonFp = '';
+				heldTrackLearn = null;
+				clearTrackRoadPaint();
 				lastTrackRender = 0;
 			}
 			latest = snapshot;

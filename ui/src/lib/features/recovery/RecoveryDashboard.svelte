@@ -380,8 +380,9 @@
 	];
 	const trackStatuses = ['Normal', 'Out of sectors', 'Wrong sector', 'Wrong direction'];
 	let trackImage = $derived.by(() => {
-		const file = race?.trackId + '.png';
-		return Object.hasOwn(trackPreviews, file) ? '/track-previews/' + file : '';
+		const id = snapshot.trackLearn?.previewAssetId || race?.trackId;
+		const file = id ? id + '.png' : '';
+		return file && Object.hasOwn(trackPreviews, file) ? '/track-previews/' + file : '';
 	});
 	const modes = ['Banger Race', 'Deathmatch', 'Last Man Standing'];
 	const damageModes = ['Wrecker', 'Normal', 'Realistic'];

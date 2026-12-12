@@ -11,7 +11,7 @@ const (
 	parallelCollapseDist = 16.0 // self-overlap corridor merge (anti/parallel)
 	parallelMinSepPts    = 10   // don't merge local bends; only distant revisits
 	parallelAlignDot     = 0.55 // |tangent·tangent|; low keeps figure-8 crossovers
-	elevSepMetres        = 4.5  // |ΔY| above this → other elev layer (overpass)
+	elevSepMetres        = 3.8  // |ΔY| above this → other elev layer (Phase C: catch more over/under)
 	junctionSnapMetres   = 16.0 // end↔end and T-junction snap
 	corridorAbsorbDist   = 32.0 // mean-nearest under this → never emit second ribbon (kills multi-strip)
 	gapFillDist          = 12.0 // journey samples farther from spine get spliced in
@@ -60,9 +60,21 @@ func blendSectionsProgressive(prev, next []Section, sessions int) []Section {
 		if prev[bestPrev].Hits > out[i].Hits {
 			out[i].Hits = (out[i].Hits + prev[bestPrev].Hits) / 2
 		}
-		// Never shrink envelope — coverage must survive progressive blend.
-		if prev[bestPrev].Width > out[i].Width {
-			out[i].Width = prev[bestPrev].Width
+		// Promote toward denser asphalt measure; soft-unlock fence-fat prev width.
+		nw, pw := out[i].Width, prev[bestPrev].Width
+		if nw <= 0 {
+			nw = pw
+		}
+		if nw >= pw {
+			out[i].Width = nw
+		} else if pw > 0 {
+			shrink := 0.18
+			if sessions >= 5 {
+				shrink = 0.30
+			} else if sessions >= 3 {
+				shrink = 0.24
+			}
+			out[i].Width = pw - (pw-nw)*shrink
 		}
 	}
 	return out

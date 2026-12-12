@@ -129,7 +129,8 @@ func TestEnsureDrivenCoverAfterWarp(t *testing.T) {
 			outside++
 		}
 	}
-	if outside > len(samples)/3 {
+	// Asphalt strip: dense-core restore, not full runoff cover after warp.
+	if outside > len(samples)/2 {
 		t.Fatalf("after warp, %d/%d samples outside fill w=%.2f", outside, len(samples), secs[0].Width)
 	}
 	if secs[0].Width > corridorMaxWidth+0.01 {
@@ -237,18 +238,68 @@ func TestCorridorWidthHugsTrailPack(t *testing.T) {
 		}
 		return &Journey{ID: int64(slot), Slot: slot, Samples: samples}
 	}
-	// Tight pack ±3m plus one far ghost must not pull width to the max wall.
-	js := []*Journey{mk(1, -3), mk(2, 0), mk(3, 3), mk(4, 18)}
+	// Dense pack ±2.5m + sparse runoff at 8m (inside old 10m reject) must not wall-bloat.
+	js := []*Journey{mk(1, -2.5), mk(2, 0), mk(3, 2.5), mk(4, 8), mk(5, 18)}
 	secs := corridorRoad(js, 2)
 	if len(secs) < 1 {
 		t.Fatal("expected corridor")
 	}
-	// Pack extents (~±3m → ~6–8m); ghost at 18m must stay rejected.
-	if secs[0].Width > 11.0 {
-		t.Fatalf("ghost outlier bloated width: got %.1f want ≤11", secs[0].Width)
+	// Asphalt strip: denser-core width (~5–7m), not runoff/fence cover.
+	if secs[0].Width > 8.5 {
+		t.Fatalf("runoff bloated asphalt width: got %.1f want ≤8.5", secs[0].Width)
 	}
 	if secs[0].Width > corridorMaxWidth {
 		t.Fatalf("width exceeded max: %.1f", secs[0].Width)
+	}
+	if secs[0].Width < 3.0 {
+		t.Fatalf("dense pack width too skinny: %.1f", secs[0].Width)
+	}
+}
+
+func TestSurfaceRacingLikeGates(t *testing.T) {
+	if !surfaceRacingLike(0x2) || !surfaceRacingLike(0x5) { // TARMAC / DIRT
+		t.Fatal("racing surfaces must pass")
+	}
+	if surfaceRacingLike(0xe) || surfaceRacingLike(0xf) || surfaceRacingLike(0x1) {
+		t.Fatal("foliage/slowdown/nocontact must fail")
+	}
+}
+
+func TestAsphaltLatPercentilePromotesWithSessions(t *testing.T) {
+	p1 := asphaltLatPercentile(1)
+	p5 := asphaltLatPercentile(5)
+	p10 := asphaltLatPercentile(10)
+	if !(p1 < p5 && p5 <= p10 && p10 <= corridorLatPercentileHi+0.001) {
+		t.Fatalf("percentile promote broken: 1=%.3f 5=%.3f 10=%.3f", p1, p5, p10)
+	}
+	if p10 > 0.90 {
+		t.Fatalf("must stay below fence cover: %.3f", p10)
+	}
+}
+
+func TestExplodeSelfCrossingOpensFigure8(t *testing.T) {
+	now := time.Now()
+	n := 160
+	samples := make([]JourneySample, 0, n)
+	for i := 0; i < n; i++ {
+		p := float64(i) / float64(n)
+		ang := p * 2 * math.Pi
+		samples = append(samples, JourneySample{
+			T: now.Add(time.Duration(i) * 40 * time.Millisecond),
+			X: 80 * math.Sin(ang),
+			Z: 40 * math.Sin(ang) * math.Cos(ang),
+			Speed: 55, Progress: p, HasProgress: true, OnTrack: true,
+		})
+	}
+	secs := corridorRoad([]*Journey{{ID: 1, Slot: 1, Samples: samples}}, 2)
+	if len(secs) < 1 {
+		t.Fatal("expected figure-8 corridor")
+	}
+	// Phase C: no closed self-crossing ribbon left after explode-in-pipeline.
+	for _, s := range secs {
+		if s.Closed && corridorHasCrossover(s.Points) {
+			t.Fatal("closed self-cross must not remain after Phase C explode")
+		}
 	}
 }
 

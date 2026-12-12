@@ -13,11 +13,12 @@ import (
 	"time"
 )
 
-// LiveBakePublish enables background bake + map image when confidence is high.
-// smoke15 FAILED: bake hid SVG while mask didn't draw → no red road. Keep OFF until bake UI proven.
-var LiveBakePublish = false
+// LiveBakePublish enables background bake of the active published snapshot.
+// Phase E: ON carefully — bake from published only; map must keep live SVG visible
+// until bake is proven in WebView (smoke15 hid SVG when mask failed → no road).
+var LiveBakePublish = true
 
-// BakeConfidenceMin gates preferring the bake on the map.
+// BakeConfidenceMin gates publishing a bake data URL to the map.
 const BakeConfidenceMin = 0.70
 
 // BakeMeta is world-bound metadata for a baked track image (tintable mask).
@@ -268,26 +269,51 @@ func renderBakeMask(sections []Section, maxSide int) (*image.RGBA, *BakeMeta, er
 	return img, meta, nil
 }
 
-// maybeEnqueueBakeLocked schedules a background bake when confidence is high.
-// Caller holds learner lock; PNG+dataURL produced off-lock. Map keeps last bake until swap.
+// sectionRecordsToSections copies published records into bake/learn Section geometry.
+func sectionRecordsToSections(recs []SectionRecord) []Section {
+	out := make([]Section, 0, len(recs))
+	for _, s := range recs {
+		if len(s.Points) < 2 {
+			continue
+		}
+		out = append(out, Section{
+			Points: append([]RibbonPoint(nil), s.Points...),
+			Closed: s.Closed,
+			Hits:   s.Hits,
+			Width:  s.Width,
+		})
+	}
+	return out
+}
+
+// maybeEnqueueBakeLocked schedules a background bake from the active published
+// snapshot only (never unpublished live candidates). Caller holds learner lock;
+// PNG+dataURL produced off-lock. Map keeps last bake until swap — and must not
+// hide live SVG until bake is proven.
 func (l *Learner) maybeEnqueueBakeLocked() {
-	if l == nil || !LiveBakePublish || l.trackID == "" || len(l.sections) == 0 {
+	if l == nil || !LiveBakePublish || l.trackID == "" || l.db == nil {
 		return
 	}
-	conf := TrackConfidence(l.sections, l.sessionCount)
+	pub, err := l.db.ActiveTrackPublish(l.trackID)
+	if err != nil || pub == nil || len(pub.Sections) == 0 {
+		return
+	}
+	secs := sectionRecordsToSections(pub.Sections)
+	if len(secs) == 0 {
+		return
+	}
+	conf := TrackConfidence(secs, l.sessionCount)
 	if conf < BakeConfidenceMin {
+		return
+	}
+	if l.bakeMeta != nil && l.bakeMeta.Revision == pub.Revision && l.bakeDataURL != "" {
 		return
 	}
 	track := l.trackID
 	sessions := l.sessionCount
-	rev := l.revision
+	rev := pub.Revision
 	l.bakeGen++
 	gen := l.bakeGen
-	secs := make([]Section, len(l.sections))
-	copy(secs, l.sections)
-	for i := range secs {
-		secs[i].Points = append([]RibbonPoint(nil), l.sections[i].Points...)
-	}
 	db := l.db
 	go func() {
 		meta, err := WriteTrackBake(track, secs, sessions, rev)
@@ -309,6 +335,52 @@ func (l *Learner) maybeEnqueueBakeLocked() {
 		}
 		l.bakeMeta = meta
 		l.bakeDataURL = dataURL
+		l.bakeCount = 1
+		if db != nil {
+			if n, err := db.CountTrackBakes(track); err == nil && n > 0 {
+				l.bakeCount = n
+			}
+		}
 		l.pushBake = true
 	}()
+}
+
+// maybeRestoreBakeLocked reloads an on-disk bake for the current track, or
+// enqueues a fresh bake from the active publish when confident.
+func (l *Learner) maybeRestoreBakeLocked() {
+	if l == nil || !LiveBakePublish || l.trackID == "" {
+		return
+	}
+	if l.db != nil {
+		if n, err := l.db.CountTrackBakes(l.trackID); err == nil {
+			l.bakeCount = n
+		}
+		if meta, err := l.db.LoadTrackBakeMeta(l.trackID); err == nil && meta != nil && meta.Path != "" {
+			if raw, err := os.ReadFile(meta.Path); err == nil && len(raw) > 0 {
+				l.bakeMeta = meta
+				l.bakeDataURL = "data:image/png;base64," + base64.StdEncoding.EncodeToString(raw)
+				if l.bakeCount < 1 {
+					l.bakeCount = 1
+				}
+				l.pushBake = true
+				return
+			}
+		}
+	}
+	if meta, err := LoadBakeMeta(l.trackID); err == nil && meta != nil && meta.Path != "" {
+		if raw, err := os.ReadFile(meta.Path); err == nil && len(raw) > 0 {
+			l.bakeMeta = meta
+			l.bakeDataURL = "data:image/png;base64," + base64.StdEncoding.EncodeToString(raw)
+			l.bakeCount = 1
+			if l.db != nil {
+				_ = l.db.UpsertTrackBake(l.trackID, meta)
+				if n, err := l.db.CountTrackBakes(l.trackID); err == nil && n > 0 {
+					l.bakeCount = n
+				}
+			}
+			l.pushBake = true
+			return
+		}
+	}
+	l.maybeEnqueueBakeLocked()
 }

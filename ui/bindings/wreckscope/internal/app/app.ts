@@ -21,6 +21,14 @@ import * as settings$0 from "../settings/models.js";
 import * as update$0 from "../update/models.js";
 
 /**
+ * AckTrackLearnRevision tells the learner which geometry revision the UI holds
+ * so later snapshots can omit ribbon payloads (Stage 2 lite).
+ */
+export function AckTrackLearnRevision(rev: number): $CancellablePromise<void> {
+    return $Call.ByID(1170296393, rev);
+}
+
+/**
  * AppVersion is the bake-time version string.
  */
 export function AppVersion(): $CancellablePromise<string> {

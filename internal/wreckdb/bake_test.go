@@ -56,8 +56,11 @@ func TestTrackConfidenceRamp(t *testing.T) {
 	if !(c1 < c5 && c5 < c10) {
 		t.Fatalf("confidence should rise with sessions: %.3f %.3f %.3f", c1, c5, c10)
 	}
-	if ShouldPublishBake(0.9) {
-		t.Fatal("LiveBakePublish must stay false until bake UI proven")
+	if LiveBakePublish && !ShouldPublishBake(0.9) {
+		t.Fatal("LiveBakePublish on: high confidence should open bake gate")
+	}
+	if !LiveBakePublish && ShouldPublishBake(0.9) {
+		t.Fatal("LiveBakePublish off: bake gate must stay closed")
 	}
 }
 
@@ -110,12 +113,8 @@ func TestWriteTrackBakeMask(t *testing.T) {
 }
 
 func TestLiveBakePublishEnqueuesWhenConfident(t *testing.T) {
-	if LiveBakePublish {
-		t.Skip("LiveBakePublish off after smoke15 paint failure — bake UI not proven")
-	}
-	t.Skip("LiveBakePublish off")
 	if !LiveBakePublish {
-		t.Fatal("unreachable")
+		t.Skip("LiveBakePublish off")
 	}
 	dir := t.TempDir()
 	PathOverride = filepath.Join(dir, "wreckscope.db")
@@ -129,14 +128,23 @@ func TestLiveBakePublishEnqueuesWhenConfident(t *testing.T) {
 	l.trackID = "track07_3"
 	l.sessionCount = 10
 	l.revision = 3
-	l.sections = []Section{{
+	secs := []Section{{
 		Points: []RibbonPoint{
 			{X: 0, Z: 0}, {X: 40, Z: 0}, {X: 80, Z: 5}, {X: 120, Z: 0}, {X: 160, Z: -5}, {X: 200, Z: 0},
 		},
 		Hits:  80,
 		Width: 10,
 	}}
-	conf := TrackConfidence(l.sections, l.sessionCount)
+	l.sections = secs
+	recs := []SectionRecord{{
+		Points: append([]RibbonPoint(nil), secs[0].Points...),
+		Hits:   80,
+		Width:  10,
+	}}
+	if _, err := db.SaveTrackPublish("track07_3", 3, recs, "bake-test"); err != nil {
+		t.Fatal(err)
+	}
+	conf := TrackConfidence(secs, l.sessionCount)
 	if conf < BakeConfidenceMin {
 		t.Fatalf("fixture confidence %.3f below gate %.2f", conf, BakeConfidenceMin)
 	}
@@ -154,9 +162,71 @@ func TestLiveBakePublishEnqueuesWhenConfident(t *testing.T) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.bakeDataURL == "" || l.bakeMeta == nil {
-		t.Fatal("expected background bake data URL")
+		t.Fatal("expected background bake data URL from published")
+	}
+	if l.bakeMeta.Revision != 3 {
+		t.Fatalf("bake revision %d want published 3", l.bakeMeta.Revision)
 	}
 	if !ShouldPublishBake(conf) {
 		t.Fatal("ShouldPublishBake should be true")
+	}
+}
+
+func TestCountTrackBakes(t *testing.T) {
+	dir := t.TempDir()
+	PathOverride = filepath.Join(dir, "wreckscope.db")
+	t.Cleanup(func() { PathOverride = "" })
+	db, err := Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	n, err := db.CountTrackBakes("track06_3")
+	if err != nil || n != 0 {
+		t.Fatalf("empty count %d err=%v", n, err)
+	}
+	meta, err := WriteTrackBake("track06_3", []Section{{
+		Points: []RibbonPoint{{X: 0, Z: 0}, {X: 40, Z: 0}, {X: 80, Z: 5}},
+		Hits:   20,
+		Width:  8,
+	}}, 5, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertTrackBake("track06_3", meta); err != nil {
+		t.Fatal(err)
+	}
+	n, err = db.CountTrackBakes("track06_3")
+	if err != nil || n != 1 {
+		t.Fatalf("after upsert count %d err=%v", n, err)
+	}
+}
+
+func TestBakeSkipsWithoutPublished(t *testing.T) {
+	if !LiveBakePublish {
+		t.Skip("LiveBakePublish off")
+	}
+	dir := t.TempDir()
+	PathOverride = filepath.Join(dir, "wreckscope.db")
+	t.Cleanup(func() { PathOverride = "" })
+	db, err := Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	l := NewLearner(db)
+	l.trackID = "track07_3"
+	l.sessionCount = 10
+	l.sections = []Section{{
+		Points: []RibbonPoint{{X: 0, Z: 0}, {X: 100, Z: 0}, {X: 200, Z: 0}},
+		Hits:   80,
+		Width:  10,
+	}}
+	l.maybeEnqueueBakeLocked()
+	time.Sleep(80 * time.Millisecond)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.bakeDataURL != "" {
+		t.Fatal("must not bake unpublished live sections")
 	}
 }

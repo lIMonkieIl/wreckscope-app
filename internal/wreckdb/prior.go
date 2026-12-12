@@ -37,15 +37,33 @@ func (l *Learner) SetPriorFS(fsys fs.FS, dir string) {
 	l.priorDir = strings.Trim(dir, "/")
 }
 
-func (l *Learner) loadPriorLocked(trackID string) {
+func (l *Learner) priorHasLocked(id string) bool {
+	if l.priorFS == nil || id == "" {
+		return false
+	}
+	path := id + ".png"
+	if l.priorDir != "" {
+		path = l.priorDir + "/" + path
+	}
+	f, err := l.priorFS.Open(path)
+	if err != nil {
+		return false
+	}
+	_ = f.Close()
+	return true
+}
+
+// loadPriorLocked picks PreviewAssetID from game trackId+name, then loads that PNG.
+func (l *Learner) loadPriorLocked(gameTrackID, trackName string) {
 	l.prior = nil
-	if l.priorFS == nil || trackID == "" {
+	asset := PreviewAssetID(gameTrackID, trackName, l.priorHasLocked)
+	l.previewAssetID = asset
+	if l.priorFS == nil || asset == "" {
 		return
 	}
-	name := trackID + ".png"
-	path := name
+	path := asset + ".png"
 	if l.priorDir != "" {
-		path = l.priorDir + "/" + name
+		path = l.priorDir + "/" + path
 	}
 	f, err := l.priorFS.Open(path)
 	if err != nil {

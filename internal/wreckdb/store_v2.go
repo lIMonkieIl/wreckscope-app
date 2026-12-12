@@ -312,6 +312,17 @@ func migrateV2Tables(d *DB) error {
 			png_path TEXT NOT NULL DEFAULT '',
 			baked_at TEXT NOT NULL DEFAULT ''
 		)`,
+		// Phase D/E: whole-track published geometry snapshots (bake source + rollback).
+		`CREATE TABLE IF NOT EXISTS track_publishes (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			track_id TEXT NOT NULL,
+			revision INTEGER NOT NULL DEFAULT 0,
+			created_at TEXT NOT NULL,
+			active INTEGER NOT NULL DEFAULT 0,
+			sections_json TEXT NOT NULL,
+			note TEXT NOT NULL DEFAULT ''
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_track_publishes_track ON track_publishes(track_id, id)`,
 	}
 	for _, s := range stmts {
 		if _, err := d.sql.Exec(s); err != nil {
@@ -352,6 +363,22 @@ func (d *DB) UpsertTrackBake(trackID string, meta *BakeMeta) error {
 		meta.WidthPx, meta.HeightPx, meta.Path, meta.BakedAt,
 	)
 	return err
+}
+
+// CountTrackBakes returns how many bake rows are kept for trackID.
+func (d *DB) CountTrackBakes(trackID string) (int, error) {
+	if d == nil || trackID == "" {
+		return 0, nil
+	}
+	var n int
+	err := d.sql.QueryRow(
+		`SELECT COUNT(*) FROM track_bakes WHERE track_id = ? AND png_path != ''`,
+		trackID,
+	).Scan(&n)
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 // LoadTrackBakeMeta loads bake index row for a track (empty Path if missing).

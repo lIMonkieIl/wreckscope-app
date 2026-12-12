@@ -16,7 +16,7 @@ import (
 
 const (
 	fileName = "wreckscope.db"
-	schemaV  = "5" // v2 journeys + track_sections (Monkie wipes AppData DB)
+	schemaV  = "6" // layout identity keys + track_publishes scaffold (wipe for Moorfield smoke)
 )
 
 // Cell is one learned footprint cell (world units / CellSize).

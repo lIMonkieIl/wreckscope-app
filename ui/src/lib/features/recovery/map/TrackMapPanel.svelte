@@ -92,9 +92,10 @@
 				><pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"
 					><path d="M32 0H0V32" fill="none" stroke="#151d1e" stroke-width=".5" /></pattern
 				></defs
-			><rect width="100%" height="100%" fill="url(#grid)" /><g id="trackLearnLayer"></g><g
-				id="pathLayer"
-			></g><g id="trackFeatureLayer"></g><g id="carLayer"></g></svg
+			><rect width="100%" height="100%" fill="url(#grid)" /><!-- paint order: road → trails → features → cars -->
+			<g id="trackLearnLayer"></g><g id="pathLayer"></g><g id="trackFeatureLayer"></g><g
+				id="carLayer"
+			></g></svg
 		>
 		<div class="map-view-strip" role="toolbar" aria-label="Map view">
 			<div class="map-view-modes" role="group" aria-label="Orientation and elevation">

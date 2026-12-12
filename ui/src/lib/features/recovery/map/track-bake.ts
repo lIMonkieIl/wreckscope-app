@@ -1,6 +1,6 @@
 /**
  * Baked track image helpers (progressive confidence bake).
- * Map prefers bake when ready; colour changes tint instantly (no geom rebuild).
+ * Phase E: overlay + colour tint only. Never hide live SVG until bake proven.
  */
 
 export type TrackBakeMeta = {
@@ -22,13 +22,24 @@ export function bakeTintColour(trackColour: string | undefined | null): string {
 	return 'var(--map-label)';
 }
 
-/** Prefer baked image over live SVG ribbons when host marked bake ready. */
-export function preferBakedRoad(
+/** Host marked a bake overlay ready (additive — does not authorize hiding SVG). */
+export function bakeOverlayReady(
 	meta: TrackBakeMeta | null | undefined,
 	opts: { bakeReady?: boolean; minConfidence?: number } = {},
 ): boolean {
 	if (!meta?.src) return false;
+	if (!(Number.isFinite(meta.minX) && Number.isFinite(meta.maxX) && Number.isFinite(meta.minZ) && Number.isFinite(meta.maxZ)))
+		return false;
+	if (meta.maxX <= meta.minX || meta.maxZ <= meta.minZ) return false;
 	if (opts.bakeReady) return true;
 	const min = opts.minConfidence ?? 0.7;
 	return (meta.confidence ?? 0) >= min;
+}
+
+/** @deprecated Prefer bakeOverlayReady — bake must not replace SVG until proven. */
+export function preferBakedRoad(
+	meta: TrackBakeMeta | null | undefined,
+	opts: { bakeReady?: boolean; minConfidence?: number } = {},
+): boolean {
+	return bakeOverlayReady(meta, opts);
 }

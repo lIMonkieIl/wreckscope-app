@@ -61,6 +61,12 @@ func (a *App) ingestTrackLearn(now time.Time) {
 
 	cars := a.engine.CarsForTrackLearn()
 	board := a.engine.BoardForTrackLearn()
+	localSlot := -1
+	if snap.LocalSlot != nil {
+		localSlot = *snap.LocalSlot
+	}
+	// Player-only SurfaceType (PacketMain CarTire) — never required for pack bots.
+	playerSurface, hasPlayerSurface := playerRacingSurface(snap.Player)
 	samples := make([]wreckdb.Sample, 0, len(cars))
 	for _, c := range cars {
 		health := c.Health
@@ -103,7 +109,7 @@ func (a *App) ingestTrackLearn(now time.Time) {
 		if c.Tilt > tilt {
 			tilt = c.Tilt
 		}
-		samples = append(samples, wreckdb.Sample{
+		s := wreckdb.Sample{
 			X:           c.X,
 			Y:           c.Y,
 			Z:           c.Z,
@@ -120,9 +126,50 @@ func (a *App) ingestTrackLearn(now time.Time) {
 			TiltDeg:     tilt,
 			Slot:        c.Slot,
 			Updated:     c.Updated,
-		})
+		}
+		if c.Slot == localSlot && hasPlayerSurface {
+			s.SurfaceType = playerSurface
+			s.HasSurface = true
+		}
+		samples = append(samples, s)
 	}
 	a.trackLearn.Ingest(samples, now)
+}
+
+// playerRacingSurface picks a contact tire SurfaceType from PacketMain CarPlayer.
+// Mode among loaded tires; false if no contact load.
+func playerRacingSurface(p *racefeed.PlayerTelemetry) (byte, bool) {
+	if p == nil {
+		return 0, false
+	}
+	counts := map[byte]int{}
+	n := 0
+	for _, t := range p.CarPlayer.Tires {
+		if t.LoadVertical < 200 {
+			continue // airborne / no contact
+		}
+		counts[t.SurfaceType]++
+		n++
+	}
+	if n == 0 {
+		return 0, false
+	}
+	best, bestN := byte(0), 0
+	for st, c := range counts {
+		if c > bestN || (c == bestN && st < best) {
+			best, bestN = st, c
+		}
+	}
+	return best, true
+}
+
+// AckTrackLearnRevision tells the learner which geometry revision the UI holds
+// so later snapshots can omit ribbon payloads (Stage 2 lite).
+func (a *App) AckTrackLearnRevision(rev uint64) {
+	if a.trackLearn == nil {
+		return
+	}
+	a.trackLearn.AckRevision(rev)
 }
 
 // enrichTrackLearn attaches last-good ribbons to the snapshot (read-only).
@@ -144,18 +191,21 @@ func (a *App) enrichTrackLearn(snap *racefeed.Snapshot) {
 
 	info := a.trackLearn.Snapshot()
 	tl := &racefeed.TrackLearn{
-		TrackID:      info.TrackID,
-		TrackName:    info.TrackName,
-		Revision:     info.Revision,
-		BinCount:     info.BinCount,
-		SessionCount: info.SessionCount,
-		Confidence:   info.Confidence,
-		BakeReady:    info.BakeReady,
-		BakeDataURL:  info.BakeDataURL,
-		BakeMinX:     info.BakeMinX,
-		BakeMaxX:     info.BakeMaxX,
-		BakeMinZ:     info.BakeMinZ,
-		BakeMaxZ:     info.BakeMaxZ,
+		TrackID:        info.TrackID,
+		GameTrackID:    info.GameTrackID,
+		TrackName:      info.TrackName,
+		PreviewAssetID: info.PreviewAssetID,
+		Revision:       info.Revision,
+		BinCount:       info.BinCount,
+		SessionCount:   info.SessionCount,
+		Confidence:     info.Confidence,
+		BakeReady:      info.BakeReady,
+		BakeDataURL:    info.BakeDataURL,
+		BakeMinX:       info.BakeMinX,
+		BakeMaxX:       info.BakeMaxX,
+		BakeMinZ:       info.BakeMinZ,
+		BakeMaxZ:       info.BakeMaxZ,
+		BakeCount:      info.BakeCount,
 	}
 	if len(info.Ribbons) > 0 {
 		tl.Ribbons = make([]racefeed.TrackLearnRibbon, len(info.Ribbons))

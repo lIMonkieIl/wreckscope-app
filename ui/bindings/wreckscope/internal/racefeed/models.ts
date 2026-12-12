@@ -331,11 +331,24 @@ export interface Standing {
 }
 
 /**
- * TrackLearn is durable footprint metadata (+ ribbon paths when revision pushes).
+ * TrackLearn is durable footprint metadata (+ ribbon paths until UI acks revision).
  */
 export interface TrackLearn {
+    /**
+     * learn/store key (may be id#slug)
+     */
     "trackId"?: string;
+
+    /**
+     * raw Session.trackId
+     */
+    "gameTrackId"?: string;
     "trackName"?: string;
+
+    /**
+     * track-previews basename
+     */
+    "previewAssetId"?: string;
     "revision": number;
     "binCount": number;
     "sessionCount"?: number;
@@ -345,6 +358,10 @@ export interface TrackLearn {
      * Deprecated on live snapshots — Settings calls App.DataDirBytes instead.
      */
     "dataDirBytes"?: number;
+
+    /**
+     * Ribbons omitted once UI AckTrackLearnRevision matches Revision (Stage 2 lite).
+     */
     "ribbons"?: TrackLearnRibbon[] | null;
 
     /**
@@ -356,6 +373,11 @@ export interface TrackLearn {
     "bakeMaxX"?: number;
     "bakeMinZ"?: number;
     "bakeMaxZ"?: number;
+
+    /**
+     * kept bake rows for this track
+     */
+    "bakeCount"?: number;
 }
 
 /**

@@ -35,17 +35,38 @@ type Sample struct {
 	TiltDeg     float64
 	Slot        int
 	Updated     time.Time
+	// SurfaceType: player-only CarTire surface (RE SurfaceType). Pack bots omit HasSurface.
+	SurfaceType byte
+	HasSurface  bool
+}
+
+// surfaceRacingLike: player-only asphalt/dirt strip vs runoff/wall (RE SurfaceType).
+// TrackStatus NORMAL is not asphalt — foliage/water/slowdown must not widen the ribbon.
+func surfaceRacingLike(st byte) bool {
+	switch st {
+	case 0x1, // SURFACE_TYPE_NOCONTACT
+		0x9, // WATER
+		0xa, // METAL (often barriers)
+		0xb, // WOOD
+		0xe, // FOLIAGE
+		0xf: // SLOWDOWN
+		return false
+	default:
+		return true // DEFAULT/TARMAC/CONCRETE/GRAVEL/DIRT/MUD/RUMBLE/SAND/ROCKS/SNOW…
+	}
 }
 
 // Info is learn snapshot metadata; Ribbons are section centreline paths for the map.
 type Info struct {
-	TrackID      string
-	TrackName    string
-	Revision     uint64
-	BinCount     int // section vertex count (UI/compat; was progress-bin count)
-	SessionCount int
-	Confidence   float64 // 0..1 progressive confidence (bake gate)
-	Ribbons      []RibbonPath
+	TrackID        string // learn/store key (LearnStoreID); may be id#slug(name)
+	GameTrackID    string // raw Session.trackId from telemetry
+	TrackName      string
+	PreviewAssetID string // track-previews basename (no .png)
+	Revision       uint64
+	BinCount       int // section vertex count (UI/compat; was progress-bin count)
+	SessionCount   int
+	Confidence     float64 // 0..1 progressive confidence (bake gate)
+	Ribbons        []RibbonPath
 	// Bake: tintable white-mask PNG as data URL + world bounds (pushed when new).
 	BakeReady   bool
 	BakeDataURL string
@@ -53,35 +74,40 @@ type Info struct {
 	BakeMaxX    float64
 	BakeMinZ    float64
 	BakeMaxZ    float64
+	BakeCount   int // kept bake rows for this track (0 or 1 today)
 }
 
 // Learner v2: journeys → section graph → geometry → ribbons.
 // Old progress-bin buildRibbons emit is benched (unused).
 type Learner struct {
-	mu            sync.Mutex
-	db            *DB
-	trackID       string
-	trackName     string
-	ribbons       []RibbonPath
-	sections      []Section
-	journeys      []*Journey
-	active        map[int]*Journey // slot → open journey
-	sessionCount  int
-	lastRaceEpoch uint64
-	epochArmed    bool
-	revision      uint64
-	dirtyDB       bool
-	geomDirty     bool
-	pushRibbon    bool
-	lastFlush     time.Time
-	lastRebuild   time.Time
-	flushEvery    time.Duration
-	rebuildEvery  time.Duration
-	lastSlotXZ    map[int][2]float64
-	nextJourneyID int64
+	mu             sync.Mutex
+	db             *DB
+	trackID        string // learn/store key = LearnStoreID(gameTrackID, trackName)
+	gameTrackID    string // raw Session.trackId
+	trackName      string
+	previewAssetID string // PNG basename for prior + UI preview
+	ribbons        []RibbonPath
+	sections       []Section
+	journeys       []*Journey
+	active         map[int]*Journey // slot → open journey
+	sessionCount   int
+	lastRaceEpoch  uint64
+	epochArmed     bool
+	revision       uint64
+	ackedRevision  uint64 // UI-held geometry rev; Snapshot omits ribbons while equal
+	dirtyDB        bool
+	geomDirty      bool
+	pushRibbon     bool
+	lastFlush      time.Time
+	lastRebuild    time.Time
+	flushEvery     time.Duration
+	rebuildEvery   time.Duration
+	lastSlotXZ     map[int][2]float64
+	nextJourneyID  int64
 	// Bake publish (background; Snapshot pushes data URL once).
 	bakeMeta    *BakeMeta
 	bakeDataURL string
+	bakeCount   int // kept bake rows for this track (from DB / restore)
 	pushBake    bool
 	bakeGen     uint64 // cancels stale bake goroutines
 	// Soft prior (optional snap after geometry).
@@ -235,9 +261,33 @@ func (l *Learner) applyBuiltSectionsLocked(built []Section) bool {
 	l.revision++
 	l.pushRibbon = true
 	l.dirtyDB = true
-	// Background bake only when LiveBakePublish is on — default off.
+	// Whole-track publish snapshot (Phase D) — worker path only.
+	l.savePublishLocked("")
+	// Phase E: bake from active publish only (inside maybeEnqueueBakeLocked).
 	l.maybeEnqueueBakeLocked()
 	return true
+}
+
+func (l *Learner) savePublishLocked(note string) {
+	if l.db == nil || l.trackID == "" || len(l.sections) == 0 {
+		return
+	}
+	recs := make([]SectionRecord, 0, len(l.sections))
+	for _, s := range l.sections {
+		if len(s.Points) < 2 {
+			continue
+		}
+		recs = append(recs, SectionRecord{
+			Points: append([]RibbonPoint(nil), s.Points...),
+			Closed: s.Closed,
+			Hits:   s.Hits,
+			Width:  s.Width,
+		})
+	}
+	if len(recs) == 0 {
+		return
+	}
+	_, _ = l.db.SaveTrackPublish(l.trackID, l.revision, recs, note)
 }
 
 func sectionsToRibbons(sections []Section) []RibbonPath {
@@ -292,23 +342,44 @@ func (l *Learner) ensurePriorFitFromJourneys(journeys []*Journey) {
 	l.prior.validated = score <= priorMaxMeanDist
 }
 
-// SetTrack switches the active track, loading persisted sections.
+// SetTrack switches the active layout. Store key is LearnStoreID(trackID, trackName)
+// so colliding Session.trackId values (e.g. Moorfield Race vs Crash) do not mix.
 func (l *Learner) SetTrack(trackID, trackName string) {
 	if l == nil {
 		return
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	trackID = trimID(trackID)
-	if trackID == "" || trackID == l.trackID {
-		if trackName != "" {
-			l.trackName = trackName
+	rawID := trimID(trackID)
+	if rawID == "" {
+		return
+	}
+	name := strings.TrimSpace(trackName)
+	if name == "" && rawID == l.gameTrackID {
+		name = l.trackName
+	}
+	storeID := LearnStoreID(rawID, name)
+	if storeID == "" {
+		return
+	}
+	if storeID == l.trackID {
+		if name != "" {
+			l.trackName = name
+		}
+		l.gameTrackID = rawID
+		nextPreview := PreviewAssetID(rawID, name, l.priorHasLocked)
+		if nextPreview != l.previewAssetID {
+			// Preview asset changed without store switch — keep journeys, refresh prior only.
+			l.loadPriorLocked(rawID, name)
+			l.revision++
+			l.pushRibbon = true
 		}
 		return
 	}
 	_ = l.flushLocked()
-	l.trackID = trackID
-	l.trackName = trackName
+	l.trackID = storeID
+	l.gameTrackID = rawID
+	l.trackName = name
 	l.ribbons = nil
 	l.sections = nil
 	l.journeys = nil
@@ -316,22 +387,28 @@ func (l *Learner) SetTrack(trackID, trackName string) {
 	l.sessionCount = 1
 	l.lastRaceEpoch = 0
 	l.epochArmed = false
+	l.ackedRevision = 0
 	l.pushRibbon = true
 	l.geomDirty = false
 	l.rebuildGen++ // cancel in-flight pipeline B rebuild
 	l.lastSlotXZ = map[int][2]float64{}
 	l.nextJourneyID = 1
-	l.loadPriorLocked(trackID)
+	l.bakeMeta = nil
+	l.bakeDataURL = ""
+	l.bakeCount = 0
+	l.pushBake = false
+	l.bakeGen++
+	l.loadPriorLocked(rawID, name)
 	if l.db != nil {
-		if meta, err := l.db.LoadTrack(trackID); err == nil {
+		if meta, err := l.db.LoadTrack(storeID); err == nil {
 			if meta.SessionCount > 0 {
 				l.sessionCount = meta.SessionCount
 			}
-			if meta.Name != "" && trackName == "" {
+			if meta.Name != "" && name == "" {
 				l.trackName = meta.Name
 			}
 		}
-		if loaded, err := l.db.LoadJourneys(trackID); err == nil && len(loaded) > 0 {
+		if loaded, err := l.db.LoadJourneys(storeID); err == nil && len(loaded) > 0 {
 			l.journeys = loaded
 			l.trimJourneysLocked()
 			maxID := int64(0)
@@ -342,7 +419,7 @@ func (l *Learner) SetTrack(trackID, trackName string) {
 			}
 			l.nextJourneyID = maxID
 		}
-		if loaded, err := l.db.LoadSections(trackID); err == nil && len(loaded) > 0 {
+		if loaded, err := l.db.LoadSections(storeID); err == nil && len(loaded) > 0 {
 			l.sections = make([]Section, 0, len(loaded))
 			for _, s := range loaded {
 				l.sections = append(l.sections, Section{
@@ -358,6 +435,7 @@ func (l *Learner) SetTrack(trackID, trackName string) {
 		if len(l.journeys) > 0 {
 			l.rebuildLocked()
 		}
+		l.maybeRestoreBakeLocked()
 	}
 	l.dirtyDB = len(l.sections) > 0 || len(l.journeys) > 0
 	l.revision++
@@ -409,20 +487,41 @@ func (l *Learner) NoteRaceEpoch(epoch uint64) {
 			l.journeys = l.journeys[drop:]
 		}
 	}
+	// Publish decayed sections immediately; full corridor rebuild is worker-owned
+	// (never computeSections on emit/ingest — that hitch grew with race count).
+	l.ribbons = sectionsToRibbons(l.sections)
+	l.revision++
+	l.pushRibbon = true
 	l.geomDirty = true
-	all := l.collectJourneysLocked()
-	l.ensurePriorFitFromJourneys(all)
-	built := computeSections(all, l.sections, l.sessionCount, l.priorPtsLocked())
-	l.geomDirty = false
-	l.lastRebuild = time.Now()
-	if !l.applyBuiltSectionsLocked(built) {
-		// Epoch still needs a ribbon push so UI clears decayed geometry.
-		l.ribbons = sectionsToRibbons(l.sections)
-		l.revision++
-		l.pushRibbon = true
-	}
+	l.rebuildGen++ // cancel in-flight rebuild
+	l.lastRebuild = time.Time{} // due on next worker tick
 	l.dirtyDB = true
-	_ = l.flushLocked()
+	// Unit tests (no StartWorker): sync rebuild once. Production: StartWorker owns it.
+	if !l.workerStarted.Load() {
+		all := l.collectJourneysLocked()
+		l.ensurePriorFitFromJourneys(all)
+		priorPts := l.priorPtsLocked()
+		prev := make([]Section, len(l.sections))
+		copy(prev, l.sections)
+		for i := range prev {
+			prev[i].Points = append([]RibbonPoint(nil), l.sections[i].Points...)
+		}
+		session := l.sessionCount
+		track := l.trackID
+		l.geomDirty = false
+		l.lastRebuild = time.Now()
+		l.mu.Unlock()
+		built := computeSections(all, prev, session, priorPts)
+		l.mu.Lock()
+		if l.trackID == track {
+			if !l.applyBuiltSectionsLocked(built) {
+				l.ribbons = sectionsToRibbons(l.sections)
+				l.revision++
+				l.pushRibbon = true
+			}
+		}
+		_ = l.flushLocked()
+	}
 }
 
 func (l *Learner) trimJourneysLocked() {
@@ -447,6 +546,10 @@ func (l *Learner) Ingest(samples []Sample, now time.Time) {
 	changed := false
 	for _, s := range samples {
 		if !s.Racing || !s.OnTrack || s.Speed < minSpeed {
+			continue
+		}
+		// Player-only surface gate (bots have no tire surface in UDP).
+		if s.HasSurface && !surfaceRacingLike(s.SurfaceType) {
 			continue
 		}
 		if s.Inverted || s.TiltDeg >= 55 {
@@ -664,7 +767,24 @@ func (l *Learner) flushLocked() error {
 	return nil
 }
 
-// Snapshot returns section ribbons for the map.
+// AckRevision notes the geometry revision the UI is holding (Stage 2 lite).
+// Snapshot omits ribbon payloads while ackedRevision == revision.
+func (l *Learner) AckRevision(rev uint64) {
+	if l == nil || rev == 0 {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if rev > l.ackedRevision {
+		l.ackedRevision = rev
+	}
+	if l.ackedRevision == l.revision {
+		l.pushRibbon = false
+	}
+}
+
+// Snapshot returns learn metadata every time; ribbons only when the UI does not
+// yet hold this geometry revision (ackedRevision != revision).
 func (l *Learner) Snapshot() Info {
 	if l == nil {
 		return Info{}
@@ -677,13 +797,16 @@ func (l *Learner) Snapshot() Info {
 	}
 	conf := TrackConfidence(l.sections, l.sessionCount)
 	info := Info{
-		TrackID:      l.trackID,
-		TrackName:    l.trackName,
-		Revision:     l.revision,
-		BinCount:     verts,
-		SessionCount: l.sessionCount,
-		Confidence:   conf,
-		BakeReady:    ShouldPublishBake(conf) && l.bakeDataURL != "" && l.bakeMeta != nil,
+		TrackID:        l.trackID,
+		GameTrackID:    l.gameTrackID,
+		TrackName:      l.trackName,
+		PreviewAssetID: l.previewAssetID,
+		Revision:       l.revision,
+		BinCount:       verts,
+		SessionCount:   l.sessionCount,
+		Confidence:     conf,
+		BakeReady:      ShouldPublishBake(conf) && l.bakeDataURL != "" && l.bakeMeta != nil,
+		BakeCount:      l.bakeCount,
 	}
 	if info.BakeReady && l.bakeMeta != nil {
 		info.BakeMinX = l.bakeMeta.MinX
@@ -691,9 +814,11 @@ func (l *Learner) Snapshot() Info {
 		info.BakeMinZ = l.bakeMeta.MinZ
 		info.BakeMaxZ = l.bakeMeta.MaxZ
 	}
-	// Always include ribbons when present so the map never misses a one-shot push
-	// (smoke15: empty trackRibbons → no red road even with outline on).
-	if len(l.ribbons) > 0 {
+	if info.BakeCount <= 0 && l.bakeMeta != nil && l.bakeDataURL != "" {
+		info.BakeCount = 1
+	}
+	// Stage 2 lite: ship ribbons only until UI acks this revision (or force push).
+	if len(l.ribbons) > 0 && (l.pushRibbon || l.revision != l.ackedRevision) {
 		info.Ribbons = make([]RibbonPath, len(l.ribbons))
 		for i, r := range l.ribbons {
 			info.Ribbons[i] = RibbonPath{
