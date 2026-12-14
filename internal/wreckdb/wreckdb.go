@@ -16,7 +16,7 @@ import (
 
 const (
 	fileName = "wreckscope.db"
-	schemaV  = "6" // layout identity keys + track_publishes scaffold (wipe for Moorfield smoke)
+	schemaV  = "7" // track_sector_anchors + display settle (wipe recommended)
 )
 
 // Cell is one learned footprint cell (world units / CellSize).
@@ -152,6 +152,9 @@ func (d *DB) migrate() error {
 		_, _ = d.sql.Exec(alter) // ignore "duplicate column"
 	}
 	if err := migrateV2Tables(d); err != nil {
+		return err
+	}
+	if err := migrateSectorAnchorTable(d); err != nil {
 		return err
 	}
 	_, err := d.sql.Exec(

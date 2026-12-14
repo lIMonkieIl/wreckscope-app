@@ -10,15 +10,15 @@ import "math"
 const (
 	occCellSize           = 3.0  // finer than graph cells — keep coverage continuous
 	occMinComponent       = 12   // cells
-	corridorMaxWidth      = 12.0 // asphalt-strip paint safety (was 16 arena/wall cover)
+	corridorMaxWidth      = 13.5 // asphalt-strip paint safety (still << fence 16)
 	corridorMinWidth      = 2.0  // paint safety only when pack empty
-	corridorCoverPad      = 1.0  // no pad past dense-core extents
-	corridorLatPercentile = 0.78 // denser core base (was 0.92 wall/runoff cover)
-	corridorLatPercentileHi = 0.85 // light promote when sessions/confidence high (still << fence)
-	corridorLatReject     = 6.0  // metres — reject runoff / outer-fence laterals (was 10)
+	corridorCoverPad      = 1.12 // pad so corner pack sits under fill
+	corridorLatPercentile = 0.84 // denser core + corner pack (still << fence 0.92)
+	corridorLatPercentileHi = 0.89 // light promote when sessions high (still << fence)
+	corridorLatReject     = 7.0  // metres — reject runoff / outer-fence laterals
 	corridorCollapseDist  = 5.2  // tight double-strip only; wider pinches open via X-split
-	corridorGhostAbsorb   = 7.0  // mean-nearest under this → stacked same-asphalt ghost ribbon
-	corridorJoinSnap      = 28.0 // lobe↔straight end snaps (gaps at junctions)
+	corridorGhostAbsorb   = 11.0 // mean-nearest under this → stacked same-asphalt ghost (was 7; dual oval strips)
+	corridorJoinSnap      = 40.0 // lobe↔straight / oval end snaps (was 28; dense-pack gaps)
 )
 
 type occCell struct {
@@ -62,13 +62,51 @@ func corridorRoad(journeys []*Journey, sessions int) []Section {
 	}
 	// Pack corridor: median spine + dense-core width. Explode bow-ties AFTER stitch
 	// so we don't rejoin X arms; elev layers stay separate (no absorb chain).
+	// Bridge/fuse/extend after stitch — helpers existed but were unwired (oval gaps).
 	samples := samplesFromJourneys(usable)
 	out = dedupeOverlappingSections(out)
 	out = coverSectionsWithSamples(out, samples, sessions)
 	out = alignSectionsToPackMedian(out, samples)
 	out = stitchContinuousCorridors(out, corridorJoinSnap)
+	out = bridgeOpenSectionJoins(out, corridorJoinSnap)
+	out = fuseMultiWayJunctions(out, corridorJoinSnap*0.55)
+	out = extendEndsAlongNeighbour(out, 4.5)
+	out = stitchContinuousCorridors(out, corridorJoinSnap) // re-merge after snaps
+	out = absorbParallelGhostSections(out)                 // kill dual parallel oval strips
+	out = closeNearOpenRings(out, corridorJoinSnap)
 	out = explodeSelfCrossingSections(out) // Phase C: open X / bridge bow-tie → lobes
+	out = absorbParallelGhostSections(out) // again after X-split ghosts
 	out = expandWidthToCoverPack(out, samples, sessions)
+	return out
+}
+
+// closeNearOpenRings: simple ovals whose ends nearly meet → closed (no X).
+// Dense pack often leaves a small end-gap that stitch alone won't seal.
+func closeNearOpenRings(secs []Section, maxGap float64) []Section {
+	if maxGap < 1 {
+		return secs
+	}
+	out := make([]Section, len(secs))
+	copy(out, secs)
+	for i := range out {
+		if out[i].Closed || len(out[i].Points) < 28 {
+			continue
+		}
+		if corridorHasCrossover(out[i].Points) {
+			continue
+		}
+		a := out[i].Points[0]
+		b := out[i].Points[len(out[i].Points)-1]
+		d := math.Hypot(a.X-b.X, a.Z-b.Z)
+		if d > maxGap {
+			continue
+		}
+		out[i].Closed = true
+		if len(out[i].Points) >= 3 {
+			out[i].Points = append([]RibbonPoint(nil), out[i].Points...)
+			out[i].Points[len(out[i].Points)-1] = out[i].Points[0]
+		}
+	}
 	return out
 }
 

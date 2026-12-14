@@ -7,9 +7,10 @@ type TrackLearn struct {
 	TrackName      string `json:"trackName,omitempty"`
 	PreviewAssetID string `json:"previewAssetId,omitempty"` // track-previews basename
 	Revision       uint64 `json:"revision"`
-	BinCount       int    `json:"binCount"`
-	SessionCount   int    `json:"sessionCount,omitempty"`
-	Confidence     float64 `json:"confidence,omitempty"`
+	BinCount       int     `json:"binCount"`
+	SessionCount   int     `json:"sessionCount,omitempty"`
+	// Confidence is always 0..1 TrackConfidence (never binCount / vertex mass).
+	Confidence float64 `json:"confidence"`
 	// Deprecated on live snapshots — Settings calls App.DataDirBytes instead.
 	DataDirBytes int64              `json:"dataDirBytes,omitempty"`
 	// Ribbons omitted once UI AckTrackLearnRevision matches Revision (Stage 2 lite).
@@ -22,6 +23,16 @@ type TrackLearn struct {
 	BakeMinZ    float64 `json:"bakeMinZ,omitempty"`
 	BakeMaxZ    float64 `json:"bakeMaxZ,omitempty"`
 	BakeCount   int     `json:"bakeCount,omitempty"` // kept bake rows for this track
+	// Durable sectors per LearnStoreID (survive raceEpoch; load on SetTrack).
+	SectorLocked       bool              `json:"sectorLocked,omitempty"`
+	SectorHasFinish    bool              `json:"sectorHasFinish,omitempty"`
+	SectorFinishX      float64           `json:"sectorFinishX,omitempty"`
+	SectorFinishZ      float64           `json:"sectorFinishZ,omitempty"`
+	SectorFinishHead   float64           `json:"sectorFinishHeading,omitempty"`
+	SectorPath         []TrackLearnPoint `json:"sectorPath,omitempty"`
+	SectorPathWidth    float64           `json:"sectorPathWidth,omitempty"`
+	SectorPathClosed   bool              `json:"sectorPathClosed,omitempty"`
+	SectorOriginOffset float64           `json:"sectorOriginOffset,omitempty"`
 }
 
 // TrackLearnRibbon is a solid centerline ribbon (open grow-as-driven, or closed at S/F).

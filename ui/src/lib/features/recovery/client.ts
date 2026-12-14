@@ -174,6 +174,13 @@ export async function fetchDataDirBytes(): Promise<number> {
 	return typeof n === 'number' && Number.isFinite(n) ? n : 0;
 }
 
+/** Open %AppData%\\WreckScope\\ in Explorer / file manager (Settings). */
+export async function openDataDir(): Promise<void> {
+	if (!(await useDesktopBridge())) return;
+	const app = await loadApp();
+	await app.OpenDataDir();
+}
+
 /** Stage 2 lite: tell Go which track-learn geometry revision the UI holds. */
 export async function ackTrackLearnRevision(revision: number) {
 	if (!(revision > 0) || !(await useDesktopBridge())) return;

@@ -3,6 +3,9 @@ package app
 import (
 	"context"
 	"math"
+	"os"
+	"os/exec"
+	"runtime"
 	"time"
 
 	"wreckscope/internal/racefeed"
@@ -191,21 +194,29 @@ func (a *App) enrichTrackLearn(snap *racefeed.Snapshot) {
 
 	info := a.trackLearn.Snapshot()
 	tl := &racefeed.TrackLearn{
-		TrackID:        info.TrackID,
-		GameTrackID:    info.GameTrackID,
-		TrackName:      info.TrackName,
-		PreviewAssetID: info.PreviewAssetID,
-		Revision:       info.Revision,
-		BinCount:       info.BinCount,
-		SessionCount:   info.SessionCount,
-		Confidence:     info.Confidence,
-		BakeReady:      info.BakeReady,
-		BakeDataURL:    info.BakeDataURL,
-		BakeMinX:       info.BakeMinX,
-		BakeMaxX:       info.BakeMaxX,
-		BakeMinZ:       info.BakeMinZ,
-		BakeMaxZ:       info.BakeMaxZ,
-		BakeCount:      info.BakeCount,
+		TrackID:            info.TrackID,
+		GameTrackID:        info.GameTrackID,
+		TrackName:          info.TrackName,
+		PreviewAssetID:     info.PreviewAssetID,
+		Revision:           info.Revision,
+		BinCount:           info.BinCount,
+		SessionCount:       info.SessionCount,
+		Confidence:         info.Confidence,
+		BakeReady:          info.BakeReady,
+		BakeDataURL:        info.BakeDataURL,
+		BakeMinX:           info.BakeMinX,
+		BakeMaxX:           info.BakeMaxX,
+		BakeMinZ:           info.BakeMinZ,
+		BakeMaxZ:           info.BakeMaxZ,
+		BakeCount:          info.BakeCount,
+		SectorLocked:       info.SectorLocked,
+		SectorHasFinish:    info.SectorHasFinish,
+		SectorFinishX:      info.SectorFinishX,
+		SectorFinishZ:      info.SectorFinishZ,
+		SectorFinishHead:   info.SectorFinishHead,
+		SectorPathWidth:    info.SectorPathWidth,
+		SectorPathClosed:   info.SectorPathClosed,
+		SectorOriginOffset: info.SectorOriginOffset,
 	}
 	if len(info.Ribbons) > 0 {
 		tl.Ribbons = make([]racefeed.TrackLearnRibbon, len(info.Ribbons))
@@ -218,6 +229,12 @@ func (a *App) enrichTrackLearn(snap *racefeed.Snapshot) {
 			for j, p := range r.Points {
 				tl.Ribbons[i].Points[j] = racefeed.TrackLearnPoint{X: p.X, Y: p.Y, Z: p.Z}
 			}
+		}
+	}
+	if len(info.SectorPath) > 0 {
+		tl.SectorPath = make([]racefeed.TrackLearnPoint, len(info.SectorPath))
+		for i, p := range info.SectorPath {
+			tl.SectorPath[i] = racefeed.TrackLearnPoint{X: p.X, Y: p.Y, Z: p.Z}
 		}
 	}
 	snap.TrackLearn = tl
@@ -268,4 +285,23 @@ func roofFromOrientation(o *[4]float64) (inverted bool, tiltDeg float64) {
 func (a *App) DataDirBytes() int64 {
 	// Settings-only entry point (cached ~5 min in settings package).
 	return settings.DataDirBytes()
+}
+
+// OpenDataDir opens %AppData%\WreckScope\ in the OS file manager (Settings).
+func (a *App) OpenDataDir() error {
+	dir, err := settings.DataDir()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	switch runtime.GOOS {
+	case "windows":
+		return exec.Command("explorer", dir).Start()
+	case "darwin":
+		return exec.Command("open", dir).Start()
+	default:
+		return exec.Command("xdg-open", dir).Start()
+	}
 }

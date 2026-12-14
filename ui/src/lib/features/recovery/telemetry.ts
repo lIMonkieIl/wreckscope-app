@@ -218,6 +218,16 @@ export interface TrackLearn {
 	bakeMaxZ?: number;
 	/** Kept bake rows for this track (show on map when > 0). */
 	bakeCount?: number;
+	/** Durable sectors per LearnStoreID (survive races). */
+	sectorLocked?: boolean;
+	sectorHasFinish?: boolean;
+	sectorFinishX?: number;
+	sectorFinishZ?: number;
+	sectorFinishHeading?: number;
+	sectorPath?: TrackLearnPoint[];
+	sectorPathWidth?: number;
+	sectorPathClosed?: boolean;
+	sectorOriginOffset?: number;
 }
 
 export interface TelemetrySnapshot {

@@ -40,17 +40,22 @@ func TestApplyBuiltSectionsAlwaysPublishes(t *testing.T) {
 		Width:  10,
 		Hits:   10,
 	}}
+	// Clearly better early-session coverage (longer closed loop).
 	b := []Section{{
-		Points: []RibbonPoint{{X: 30, Z: 30}, {X: 80, Z: 30}, {X: 130, Z: 35}},
-		Width:  10,
-		Hits:   10,
+		Points: []RibbonPoint{
+			{X: 0, Z: 0}, {X: 80, Z: 0}, {X: 160, Z: 0}, {X: 160, Z: 40},
+			{X: 0, Z: 40}, {X: 0, Z: 1},
+		},
+		Closed: true,
+		Width:  11,
+		Hits:   18,
 	}}
 	if !l.applyBuiltSectionsLocked(a) || !l.pushRibbon || l.revision != 1 {
 		t.Fatalf("first paint must publish rev=%d push=%v", l.revision, l.pushRibbon)
 	}
 	l.pushRibbon = false
 	if !l.applyBuiltSectionsLocked(b) || !l.pushRibbon || l.revision != 2 {
-		t.Fatalf("geom change must publish immediately (no 8s gate) rev=%d push=%v", l.revision, l.pushRibbon)
+		t.Fatalf("better geom must publish (no 8s gate) rev=%d push=%v", l.revision, l.pushRibbon)
 	}
 }
 

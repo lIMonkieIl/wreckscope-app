@@ -75,6 +75,16 @@ type Info struct {
 	BakeMinZ    float64
 	BakeMaxZ    float64
 	BakeCount   int // kept bake rows for this track (0 or 1 today)
+	// Durable sector lock (per LearnStoreID) — survives races; empty until known.
+	SectorLocked       bool
+	SectorHasFinish    bool // finish known; path may still be waiting for solid geom
+	SectorFinishX      float64
+	SectorFinishZ      float64
+	SectorFinishHead   float64
+	SectorPath         []RibbonPoint
+	SectorPathWidth    float64
+	SectorPathClosed   bool
+	SectorOriginOffset float64
 }
 
 // Learner v2: journeys → section graph → geometry → ribbons.
@@ -87,7 +97,8 @@ type Learner struct {
 	trackName      string
 	previewAssetID string // PNG basename for prior + UI preview
 	ribbons        []RibbonPath
-	sections       []Section
+	sections       []Section // latest learn candidate (may advance without map push)
+	display        []Section // last-good published silhouette
 	journeys       []*Journey
 	active         map[int]*Journey // slot → open journey
 	sessionCount   int
@@ -103,7 +114,18 @@ type Learner struct {
 	flushEvery     time.Duration
 	rebuildEvery   time.Duration
 	lastSlotXZ     map[int][2]float64
+	lastLap        map[int]int // slot → last seen lap (finish capture)
 	nextJourneyID  int64
+	// Durable sectors (LearnStoreID) — finish + solid path; not cleared on raceEpoch.
+	sectorLocked     bool
+	sectorFinishX    float64
+	sectorFinishZ    float64
+	sectorFinishHead float64
+	sectorHasFinish  bool
+	sectorPath       []RibbonPoint
+	sectorPathWidth  float64
+	sectorPathClosed bool
+	sectorOriginOff  float64
 	// Bake publish (background; Snapshot pushes data URL once).
 	bakeMeta    *BakeMeta
 	bakeDataURL string
@@ -128,6 +150,7 @@ func NewLearner(db *DB) *Learner {
 		// Pipeline B cadence — rarer publish = fewer UI silhouette swaps (Monkie rare hitch).
 		rebuildEvery: 4 * time.Second,
 		lastSlotXZ:   map[int][2]float64{},
+		lastLap:      map[int]int{},
 		active:       map[int]*Journey{},
 	}
 }
@@ -150,15 +173,20 @@ func (l *Learner) rebuildLocked() {
 	all := l.collectJourneysLocked()
 	l.ensurePriorFitFromJourneys(all)
 	priorPts := l.priorPtsLocked()
-	built := computeSections(all, l.sections, l.sessionCount, priorPts)
+	prev := l.sections
+	if len(l.display) > 0 {
+		prev = l.display
+	}
+	built := computeSections(all, prev, l.sessionCount, priorPts)
 	if len(built) == 0 {
-		if len(l.sections) > 0 {
+		if len(l.display) > 0 {
+			l.ribbons = sectionsToRibbons(l.display)
+		} else if len(l.sections) > 0 {
 			l.ribbons = sectionsToRibbons(l.sections)
 		}
 		return
 	}
-	l.sections = built
-	l.ribbons = sectionsToRibbons(built)
+	l.applyBuiltSectionsLocked(built)
 }
 
 func (l *Learner) collectJourneysLocked() []*Journey {
@@ -245,35 +273,57 @@ func sectionsGeomStable(prev, next []Section) bool {
 	return true
 }
 
-// applyBuiltSectionsLocked installs geometry only when it meaningfully changed.
-// Always publish ribbons when geom changes — smoke14 uiPublishEvery=8s gated the
-// map so hard the road never appeared. Smoothness is in-place SVG updates, not
-// publish throttling.
+// applyBuiltSectionsLocked updates the learn candidate always; map ribbons only
+// when the candidate is a first paint, a meaningful refine past geomStable, and
+// clearly better than last-good (stricter after settleSessionFloor sessions).
 func (l *Learner) applyBuiltSectionsLocked(built []Section) bool {
 	if len(built) == 0 {
 		return false
 	}
-	if sectionsGeomStable(l.sections, built) {
+	baseline := l.display
+	if len(baseline) == 0 {
+		baseline = l.sections
+	}
+	if len(baseline) > 0 && sectionsGeomStable(baseline, built) {
+		l.sections = built
+		l.maybeLockSectorPathLocked()
 		return false
 	}
+	if len(baseline) > 0 && !publishClearlyBetter(baseline, built, l.sessionCount) {
+		// Hold last-good display; keep learning on the candidate.
+		l.sections = built
+		l.maybeLockSectorPathLocked()
+		return false
+	}
+	return l.promoteDisplayLocked(built)
+}
+
+func (l *Learner) promoteDisplayLocked(built []Section) bool {
 	l.sections = built
-	l.ribbons = sectionsToRibbons(built)
+	l.display = cloneSections(built)
+	l.ribbons = sectionsToRibbons(l.display)
 	l.revision++
 	l.pushRibbon = true
 	l.dirtyDB = true
-	// Whole-track publish snapshot (Phase D) — worker path only.
 	l.savePublishLocked("")
-	// Phase E: bake from active publish only (inside maybeEnqueueBakeLocked).
 	l.maybeEnqueueBakeLocked()
+	l.maybeLockSectorPathLocked()
 	return true
 }
 
 func (l *Learner) savePublishLocked(note string) {
-	if l.db == nil || l.trackID == "" || len(l.sections) == 0 {
+	if l.db == nil || l.trackID == "" {
 		return
 	}
-	recs := make([]SectionRecord, 0, len(l.sections))
-	for _, s := range l.sections {
+	src := l.display
+	if len(src) == 0 {
+		src = l.sections
+	}
+	if len(src) == 0 {
+		return
+	}
+	recs := make([]SectionRecord, 0, len(src))
+	for _, s := range src {
 		if len(s.Points) < 2 {
 			continue
 		}
@@ -382,6 +432,7 @@ func (l *Learner) SetTrack(trackID, trackName string) {
 	l.trackName = name
 	l.ribbons = nil
 	l.sections = nil
+	l.display = nil
 	l.journeys = nil
 	l.active = map[int]*Journey{}
 	l.sessionCount = 1
@@ -392,12 +443,14 @@ func (l *Learner) SetTrack(trackID, trackName string) {
 	l.geomDirty = false
 	l.rebuildGen++ // cancel in-flight pipeline B rebuild
 	l.lastSlotXZ = map[int][2]float64{}
+	l.lastLap = map[int]int{}
 	l.nextJourneyID = 1
 	l.bakeMeta = nil
 	l.bakeDataURL = ""
 	l.bakeCount = 0
 	l.pushBake = false
 	l.bakeGen++
+	l.clearSectorStateLocked()
 	l.loadPriorLocked(rawID, name)
 	if l.db != nil {
 		if meta, err := l.db.LoadTrack(storeID); err == nil {
@@ -429,8 +482,10 @@ func (l *Learner) SetTrack(trackID, trackName string) {
 					Width:  s.Width,
 				})
 			}
-			l.ribbons = sectionsToRibbons(l.sections)
+			l.display = cloneSections(l.sections)
+			l.ribbons = sectionsToRibbons(l.display)
 		}
+		l.loadSectorAnchorLocked(storeID)
 		// Rebuild from persisted journeys when present (sections are display cache).
 		if len(l.journeys) > 0 {
 			l.rebuildLocked()
@@ -487,11 +542,15 @@ func (l *Learner) NoteRaceEpoch(epoch uint64) {
 			l.journeys = l.journeys[drop:]
 		}
 	}
-	// Publish decayed sections immediately; full corridor rebuild is worker-owned
-	// (never computeSections on emit/ingest — that hitch grew with race count).
-	l.ribbons = sectionsToRibbons(l.sections)
-	l.revision++
-	l.pushRibbon = true
+	// Settled maps keep last-good ribbons; learn sections may decay for next rebuild.
+	// Early maps still push decayed silhouette so coverage can grow across races.
+	settled := l.sessionCount >= settleSessionFloor && len(l.display) > 0
+	if !settled {
+		l.display = cloneSections(l.sections)
+		l.ribbons = sectionsToRibbons(l.display)
+		l.revision++
+		l.pushRibbon = true
+	}
 	l.geomDirty = true
 	l.rebuildGen++ // cancel in-flight rebuild
 	l.lastRebuild = time.Time{} // due on next worker tick
@@ -501,10 +560,9 @@ func (l *Learner) NoteRaceEpoch(epoch uint64) {
 		all := l.collectJourneysLocked()
 		l.ensurePriorFitFromJourneys(all)
 		priorPts := l.priorPtsLocked()
-		prev := make([]Section, len(l.sections))
-		copy(prev, l.sections)
-		for i := range prev {
-			prev[i].Points = append([]RibbonPoint(nil), l.sections[i].Points...)
+		prev := cloneSections(l.display)
+		if len(prev) == 0 {
+			prev = cloneSections(l.sections)
 		}
 		session := l.sessionCount
 		track := l.trackID
@@ -514,8 +572,9 @@ func (l *Learner) NoteRaceEpoch(epoch uint64) {
 		built := computeSections(all, prev, session, priorPts)
 		l.mu.Lock()
 		if l.trackID == track {
-			if !l.applyBuiltSectionsLocked(built) {
-				l.ribbons = sectionsToRibbons(l.sections)
+			if !l.applyBuiltSectionsLocked(built) && !settled {
+				l.display = cloneSections(l.sections)
+				l.ribbons = sectionsToRibbons(l.display)
 				l.revision++
 				l.pushRibbon = true
 			}
@@ -611,6 +670,7 @@ func (l *Learner) Ingest(samples []Sample, now time.Time) {
 			changed = true
 		}
 		l.lastSlotXZ[s.Slot] = [2]float64{s.X, s.Z}
+		l.noteLapFinishLocked(s)
 	}
 	if changed {
 		l.dirtyDB = true
@@ -740,8 +800,12 @@ func (l *Learner) flushLocked() error {
 		l.lastRebuild = time.Now()
 		l.applyBuiltSectionsLocked(built)
 	}
-	recs := make([]SectionRecord, 0, len(l.sections))
-	for _, s := range l.sections {
+	flushSrc := l.display
+	if len(flushSrc) == 0 {
+		flushSrc = l.sections
+	}
+	recs := make([]SectionRecord, 0, len(flushSrc))
+	for _, s := range flushSrc {
 		if len(s.Points) < 2 {
 			continue
 		}
@@ -795,7 +859,17 @@ func (l *Learner) Snapshot() Info {
 	for _, r := range l.ribbons {
 		verts += len(r.Points)
 	}
-	conf := TrackConfidence(l.sections, l.sessionCount)
+	confSrc := l.display
+	if len(confSrc) == 0 {
+		confSrc = l.sections
+	}
+	conf := TrackConfidence(confSrc, l.sessionCount)
+	if conf < 0 {
+		conf = 0
+	}
+	if conf > 1 {
+		conf = 1
+	}
 	info := Info{
 		TrackID:        l.trackID,
 		GameTrackID:    l.gameTrackID,
@@ -804,9 +878,22 @@ func (l *Learner) Snapshot() Info {
 		Revision:       l.revision,
 		BinCount:       verts,
 		SessionCount:   l.sessionCount,
-		Confidence:     conf,
+		Confidence:     conf, // 0..1 only — never vertex/bin counts
 		BakeReady:      ShouldPublishBake(conf) && l.bakeDataURL != "" && l.bakeMeta != nil,
 		BakeCount:      l.bakeCount,
+	}
+	if l.sectorHasFinish {
+		info.SectorHasFinish = true
+		info.SectorFinishX = l.sectorFinishX
+		info.SectorFinishZ = l.sectorFinishZ
+		info.SectorFinishHead = l.sectorFinishHead
+	}
+	if l.sectorLocked && len(l.sectorPath) >= 2 {
+		info.SectorLocked = true
+		info.SectorPathWidth = l.sectorPathWidth
+		info.SectorPathClosed = l.sectorPathClosed
+		info.SectorOriginOffset = l.sectorOriginOff
+		info.SectorPath = append([]RibbonPoint(nil), l.sectorPath...)
 	}
 	if info.BakeReady && l.bakeMeta != nil {
 		info.BakeMinX = l.bakeMeta.MinX
@@ -841,4 +928,100 @@ func (l *Learner) Snapshot() Info {
 
 func trimID(s string) string {
 	return strings.TrimSpace(s)
+}
+
+func (l *Learner) clearSectorStateLocked() {
+	l.sectorLocked = false
+	l.sectorHasFinish = false
+	l.sectorFinishX = 0
+	l.sectorFinishZ = 0
+	l.sectorFinishHead = 0
+	l.sectorPath = nil
+	l.sectorPathWidth = 0
+	l.sectorPathClosed = false
+	l.sectorOriginOff = 0
+}
+
+func (l *Learner) loadSectorAnchorLocked(storeID string) {
+	if l.db == nil || storeID == "" {
+		return
+	}
+	a, err := l.db.LoadSectorAnchor(storeID)
+	if err != nil || a == nil || len(a.PathPoints) < 2 {
+		return
+	}
+	l.sectorHasFinish = true
+	l.sectorFinishX = a.FinishX
+	l.sectorFinishZ = a.FinishZ
+	l.sectorFinishHead = a.FinishHeading
+	l.sectorPath = append([]RibbonPoint(nil), a.PathPoints...)
+	l.sectorPathWidth = a.PathWidth
+	l.sectorPathClosed = a.PathClosed
+	l.sectorOriginOff = a.OriginOffset
+	l.sectorLocked = true
+}
+
+func (l *Learner) noteLapFinishLocked(s Sample) {
+	if !s.HasLap {
+		return
+	}
+	prev, seen := l.lastLap[s.Slot]
+	l.lastLap[s.Slot] = s.Lap
+	if l.sectorLocked || l.sectorHasFinish {
+		return
+	}
+	if !seen || s.Lap != prev+1 {
+		return
+	}
+	if !s.HasHeading || math.IsNaN(s.Heading) || math.IsInf(s.Heading, 0) {
+		return
+	}
+	// True finish = lap-line crossing (not start grid).
+	l.sectorHasFinish = true
+	l.sectorFinishX = s.X
+	l.sectorFinishZ = s.Z
+	l.sectorFinishHead = s.Heading
+	l.maybeLockSectorPathLocked()
+}
+
+func (l *Learner) maybeLockSectorPathLocked() {
+	if l.sectorLocked || !l.sectorHasFinish {
+		return
+	}
+	src := l.display
+	if len(src) == 0 {
+		src = l.sections
+	}
+	pts, width, closed, ok := solidSectorPath(src)
+	if !ok {
+		// Ribbons still fragmented — fall back to a solid closed journey (old lapTrace stability).
+		pts, width, closed, ok = solidPathFromJourneys(l.journeys, l.active)
+	}
+	if !ok {
+		return
+	}
+	origin := nearestArcOnPath(pts, closed, l.sectorFinishX, l.sectorFinishZ)
+	l.sectorPath = pts
+	l.sectorPathWidth = width
+	l.sectorPathClosed = closed
+	l.sectorOriginOff = origin
+	l.sectorLocked = true
+	l.saveSectorAnchorLocked()
+}
+
+func (l *Learner) saveSectorAnchorLocked() {
+	if l.db == nil || l.trackID == "" || !l.sectorLocked || len(l.sectorPath) < 2 {
+		return
+	}
+	_ = l.db.SaveSectorAnchor(&SectorAnchor{
+		TrackID:        l.trackID,
+		FinishX:        l.sectorFinishX,
+		FinishZ:        l.sectorFinishZ,
+		FinishHeading:  l.sectorFinishHead,
+		PathPoints:     append([]RibbonPoint(nil), l.sectorPath...),
+		PathWidth:      l.sectorPathWidth,
+		PathClosed:     l.sectorPathClosed,
+		OriginOffset:   l.sectorOriginOff,
+		SessionsAtLock: l.sessionCount,
+	})
 }

@@ -244,9 +244,9 @@ func TestCorridorWidthHugsTrailPack(t *testing.T) {
 	if len(secs) < 1 {
 		t.Fatal("expected corridor")
 	}
-	// Asphalt strip: denser-core width (~5–7m), not runoff/fence cover.
-	if secs[0].Width > 8.5 {
-		t.Fatalf("runoff bloated asphalt width: got %.1f want ≤8.5", secs[0].Width)
+	// Asphalt strip: denser-core width, not runoff/fence cover (reject still drops 8m+).
+	if secs[0].Width > 9.5 {
+		t.Fatalf("runoff bloated asphalt width: got %.1f want ≤9.5", secs[0].Width)
 	}
 	if secs[0].Width > corridorMaxWidth {
 		t.Fatalf("width exceeded max: %.1f", secs[0].Width)
@@ -353,6 +353,31 @@ func TestCorridorSingleComponentNotShattered(t *testing.T) {
 	secs := corridorRoad([]*Journey{{ID: 1, Slot: 1, Samples: samples}}, 2)
 	if len(secs) != 1 {
 		t.Fatalf("simple oval corridor should be 1 continuous section, got %d", len(secs))
+	}
+}
+
+func TestCorridorAbsorbsDualParallelStrips(t *testing.T) {
+	now := time.Now()
+	mk := func(slot int, lat float64) *Journey {
+		n := 90
+		samples := make([]JourneySample, 0, n)
+		for i := 0; i < n; i++ {
+			p := (float64(i) + 0.5) / float64(n)
+			ang := p * 2 * math.Pi
+			samples = append(samples, JourneySample{
+				T: now.Add(time.Duration(i) * 40 * time.Millisecond),
+				X: 95*math.Cos(ang) + lat*math.Cos(ang+math.Pi/2),
+				Z: 55*math.Sin(ang) + lat*math.Sin(ang+math.Pi/2),
+				Speed: 50, Progress: p, HasProgress: true, OnTrack: true,
+			})
+		}
+		return &Journey{ID: int64(slot), Slot: slot, Samples: samples}
+	}
+	// Two tight parallel packs (dual ghost strips) must collapse to one paint ribbon.
+	js := []*Journey{mk(1, -1.2), mk(2, -1.0), mk(3, 1.0), mk(4, 1.2), mk(5, 0)}
+	secs := corridorRoad(js, 3)
+	if len(secs) != 1 {
+		t.Fatalf("dual parallel oval strips should absorb to 1 section, got %d", len(secs))
 	}
 }
 

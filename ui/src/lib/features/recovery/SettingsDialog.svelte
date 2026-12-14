@@ -61,6 +61,7 @@
 		onResetDashboard,
 		onResetDetection,
 		onToggleDemo,
+		onOpenDataDir,
 		dataDirBytes = 0,
 		configSectionEl = $bindable(),
 	}: {
@@ -104,6 +105,8 @@
 		onResetDashboard: () => void;
 		onResetDetection: () => void;
 		onToggleDemo: (enabled: boolean) => void;
+		/** Open %AppData%\WreckScope\ in the OS file manager. */
+		onOpenDataDir: () => void;
 		/** Full %AppData%\WreckScope\ on-disk size (settings, caches, db, …). */
 		dataDirBytes?: number;
 		configSectionEl?: HTMLElement | undefined;
@@ -488,11 +491,25 @@
 											/>
 										{/if}
 									</div>
-									<p class="text-xs text-surface-700-300" title="%AppData%\WreckScope\ (settings, caches, wreckscope.db, …)">
-										WreckScope data
-										<span class="font-mono">{formatDataDirBytes(dataDirBytes)}</span>
-										on disk
-									</p>
+									<div
+										class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-surface-700-300"
+										title="%AppData%\WreckScope\ (settings, caches, wreckscope.db, …)"
+									>
+										<p>
+											WreckScope data
+											<span class="font-mono">{formatDataDirBytes(dataDirBytes)}</span>
+											on disk
+										</p>
+										{#if desktopBridge}
+											<button
+												type="button"
+												class="btn preset-outlined-surface-500 text-xs"
+												onclick={() => onOpenDataDir()}
+											>
+												Open data folder
+											</button>
+										{/if}
+									</div>
 								</section>
 							</div>
 

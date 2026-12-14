@@ -352,7 +352,11 @@ export interface TrackLearn {
     "revision": number;
     "binCount": number;
     "sessionCount"?: number;
-    "confidence"?: number;
+
+    /**
+     * Confidence is always 0..1 TrackConfidence (never binCount / vertex mass).
+     */
+    "confidence": number;
 
     /**
      * Deprecated on live snapshots — Settings calls App.DataDirBytes instead.
@@ -378,6 +382,19 @@ export interface TrackLearn {
      * kept bake rows for this track
      */
     "bakeCount"?: number;
+
+    /**
+     * Durable sectors per LearnStoreID (survive raceEpoch).
+     */
+    "sectorLocked"?: boolean;
+    "sectorHasFinish"?: boolean;
+    "sectorFinishX"?: number;
+    "sectorFinishZ"?: number;
+    "sectorFinishHeading"?: number;
+    "sectorPath"?: TrackLearnPoint[] | null;
+    "sectorPathWidth"?: number;
+    "sectorPathClosed"?: boolean;
+    "sectorOriginOffset"?: number;
 }
 
 /**

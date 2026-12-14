@@ -101,6 +101,13 @@ export function LastUpdateStatus(): $CancellablePromise<update$0.Status> {
 }
 
 /**
+ * OpenDataDir opens %AppData%\WreckScope\ in the OS file manager (Settings).
+ */
+export function OpenDataDir(): $CancellablePromise<void> {
+    return $Call.ByID(2834585429);
+}
+
+/**
  * PhoneAccess: LAN phone URLs for the Device view QR. Full app, not view-only.
  * Multiple phones may share the same URL/QR.
  */
