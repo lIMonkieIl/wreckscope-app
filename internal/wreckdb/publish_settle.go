@@ -2,10 +2,7 @@ package wreckdb
 
 import "math"
 
-// After this many sessions, map display only promotes when clearly better.
-const settleSessionFloor = 8
-
-// publishQuality scores silhouette usefulness for promote-vs-hold (0..~1.5).
+// publishQuality scores silhouette usefulness for promote-vs-hold.
 // Prefers long continuous coverage and few fragments; penalises dual-strip sprawl.
 func publishQuality(secs []Section) float64 {
 	if len(secs) == 0 {
@@ -15,6 +12,7 @@ func publishQuality(secs []Section) float64 {
 	n := 0
 	closedN := 0
 	hits := 0
+	longest := 0.0
 	for _, s := range secs {
 		if len(s.Points) < 2 {
 			continue
@@ -24,7 +22,11 @@ func publishQuality(secs []Section) float64 {
 			closedN++
 		}
 		hits += s.Hits
-		span += polylineLength(s.Points)
+		ln := polylineLength(s.Points)
+		span += ln
+		if ln > longest {
+			longest = ln
+		}
 	}
 	if n == 0 || span < 1 {
 		return 0
@@ -34,26 +36,177 @@ func publishQuality(secs []Section) float64 {
 	if closedN > 0 {
 		closedBonus = 0.18
 	} else if n == 1 {
-		// Single open arm still better than a spray of stubs.
 		closedBonus = 0.05
 	}
-	// Fragmentation: each extra piece after the first hurts (dual parallel strips).
 	frag := float64(n - 1)
 	if frag < 0 {
 		frag = 0
 	}
 	fragPenalty := math.Min(0.55, frag*0.16)
+	// Continuity: longest piece should dominate total span (holes / multi-gap hurt).
+	cont := longest / span
+	if cont > 1 {
+		cont = 1
+	}
 	hitScore := math.Min(1, float64(hits)/(float64(n)*12+1))
-	q := 0.62*cov + closedBonus + 0.15*hitScore - fragPenalty
+	q := 0.50*cov + 0.20*cont + closedBonus + 0.12*hitScore - fragPenalty
 	if q < 0 {
 		return 0
 	}
 	return q
 }
 
-// publishClearlyBetter decides whether candidate may replace last-good display.
-// Early sessions: allow rewrites unless clearly worse. After settleSessionFloor:
-// only promote when clearly better (target: ~8–10 sessions then stop thrashing).
+// continuityRank: higher = more continuous (closed loop > single open > gapped pieces).
+func continuityRank(secs []Section) float64 {
+	n := 0
+	span := 0.0
+	longest := 0.0
+	closed := false
+	for _, s := range secs {
+		if len(s.Points) < 2 {
+			continue
+		}
+		n++
+		ln := polylineLength(s.Points)
+		span += ln
+		if ln > longest {
+			longest = ln
+		}
+		if s.Closed {
+			closed = true
+		}
+	}
+	if n == 0 || span < 1 {
+		return 0
+	}
+	r := longest / span
+	if closed && n == 1 {
+		r += 0.35
+	} else if n == 1 {
+		r += 0.12
+	} else {
+		r -= math.Min(0.45, float64(n-1)*0.14)
+	}
+	if r < 0 {
+		return 0
+	}
+	return r
+}
+
+// opensCoverageHoles: true when next leaves meaningful stretches of prev uncovered.
+// This is what made sess 7/18 “delete the racing line” look like a promote.
+func opensCoverageHoles(prev, next []Section) bool {
+	if len(prev) == 0 || len(next) == 0 {
+		return false
+	}
+	const sampleStep = 12.0
+	const holeDist = 14.0
+	miss, total := 0, 0
+	for _, s := range prev {
+		if len(s.Points) < 2 {
+			continue
+		}
+		for _, p := range samplePolyline(s.Points, sampleStep) {
+			total++
+			if nearestSectionDist(next, p.X, p.Z) > holeDist {
+				miss++
+			}
+		}
+	}
+	if total < 8 {
+		return false
+	}
+	ratio := float64(miss) / float64(total)
+	if ratio <= 0.12 {
+		return false
+	}
+	// Expanding maps: old short spines can sit "inside" a new loop without being a hole.
+	prevLen, nextLen := 0.0, 0.0
+	for _, s := range prev {
+		prevLen += polylineLength(s.Points)
+	}
+	for _, s := range next {
+		nextLen += polylineLength(s.Points)
+	}
+	if nextLen > prevLen*1.15 && continuityRank(next) >= continuityRank(prev)-0.05 {
+		return false
+	}
+	return true
+}
+
+func samplePolyline(pts []RibbonPoint, step float64) []RibbonPoint {
+	if len(pts) < 2 || step < 1 {
+		return append([]RibbonPoint(nil), pts...)
+	}
+	out := []RibbonPoint{pts[0]}
+	acc := 0.0
+	for i := 1; i < len(pts); i++ {
+		a, b := pts[i-1], pts[i]
+		seg := math.Hypot(b.X-a.X, b.Z-a.Z)
+		if seg < 1e-6 {
+			continue
+		}
+		acc += seg
+		for acc >= step {
+			acc -= step
+			t := 1 - acc/seg
+			if t < 0 {
+				t = 0
+			}
+			if t > 1 {
+				t = 1
+			}
+			out = append(out, RibbonPoint{X: a.X + (b.X-a.X)*t, Y: a.Y + (b.Y-a.Y)*t, Z: a.Z + (b.Z-a.Z)*t})
+		}
+	}
+	out = append(out, pts[len(pts)-1])
+	return out
+}
+
+func nearestSectionDist(secs []Section, x, z float64) float64 {
+	best := math.MaxFloat64
+	for _, s := range secs {
+		if len(s.Points) < 2 {
+			continue
+		}
+		// Lateral distance to centreline, then subtract half-width so asphalt fill counts.
+		d := nearestDistToPolyline(s.Points, x, z) - s.Width*0.5
+		if d < 0 {
+			d = 0
+		}
+		if d < best {
+			best = d
+		}
+	}
+	return best
+}
+
+func nearestDistToPolyline(pts []RibbonPoint, x, z float64) float64 {
+	best := math.MaxFloat64
+	for i := 1; i < len(pts); i++ {
+		a, b := pts[i-1], pts[i]
+		abx, abz := b.X-a.X, b.Z-a.Z
+		seg := math.Hypot(abx, abz)
+		if seg < 1e-6 {
+			continue
+		}
+		t := ((x-a.X)*abx + (z-a.Z)*abz) / (seg * seg)
+		if t < 0 {
+			t = 0
+		} else if t > 1 {
+			t = 1
+		}
+		px, pz := a.X+abx*t, a.Z+abz*t
+		d := math.Hypot(x-px, z-pz)
+		if d < best {
+			best = d
+		}
+	}
+	return best
+}
+
+// publishClearlyBetter: promote better ASAP; hold only against worse.
+// Hard rule: never promote a more-gapped / holey map over a continuous last-good.
 func publishClearlyBetter(prev, next []Section, sessions int) bool {
 	if len(prev) == 0 {
 		return true
@@ -61,31 +214,38 @@ func publishClearlyBetter(prev, next []Section, sessions int) bool {
 	if len(next) == 0 {
 		return false
 	}
-	qp := publishQuality(prev)
-	qn := publishQuality(next)
-	if sessions < 1 {
-		sessions = 1
-	}
-	if sessions < settleSessionFloor {
-		// Hold last-good when candidate is clearly worse (e.g. dual-strip explosion).
-		if qn < qp-0.06 {
-			return false
-		}
-		return true
-	}
-	// Settled: require a clear quality lift, or major coverage growth (layout change).
-	prevLen := 0.0
-	nextLen := 0.0
+	_ = sessions // progressive trust is elsewhere; display promote is quality-only.
+
+	prevCont := continuityRank(prev)
+	nextCont := continuityRank(next)
+	prevLen, nextLen := 0.0, 0.0
 	for _, s := range prev {
 		prevLen += polylineLength(s.Points)
 	}
 	for _, s := range next {
 		nextLen += polylineLength(s.Points)
 	}
-	if prevLen > 80 && nextLen > prevLen*1.22 {
-		return true // new lobe / return path
+	holey := opensCoverageHoles(prev, next)
+	// Never promote more-gapped / fragmented over a continuous last-good.
+	// Dual-strip sprawl can be longer in total span — length alone must not win.
+	if nextCont < prevCont-0.08 {
+		return false
 	}
-	return qn > qp+0.08
+	if holey {
+		return false
+	}
+
+	qp := publishQuality(prev)
+	qn := publishQuality(next)
+	// Promote as soon as clearly better (small epsilon avoids float thrash).
+	if qn > qp+0.025 {
+		return true
+	}
+	// Major coverage growth with equal-or-better continuity (new lobe / close the loop).
+	if prevLen > 60 && nextLen > prevLen*1.18 && nextCont >= prevCont-0.02 {
+		return true
+	}
+	return false
 }
 
 func cloneSections(secs []Section) []Section {

@@ -394,6 +394,8 @@ func (l *Learner) ensurePriorFitFromJourneys(journeys []*Journey) {
 
 // SetTrack switches the active layout. Store key is LearnStoreID(trackID, trackName)
 // so colliding Session.trackId values (e.g. Moorfield Race vs Crash) do not mix.
+// Sticky: once a store key is chosen for a gameTrackID, mid-session name fill-in
+// must not remint (sess 2→1 / wipe). Real layout changes (Race↔Crash) still remint.
 func (l *Learner) SetTrack(trackID, trackName string) {
 	if l == nil {
 		return
@@ -408,11 +410,11 @@ func (l *Learner) SetTrack(trackID, trackName string) {
 	if name == "" && rawID == l.gameTrackID {
 		name = l.trackName
 	}
-	storeID := LearnStoreID(rawID, name)
+	storeID, remint := stickyLearnStoreID(l.trackID, l.gameTrackID, l.trackName, rawID, name)
 	if storeID == "" {
 		return
 	}
-	if storeID == l.trackID {
+	if !remint {
 		if name != "" {
 			l.trackName = name
 		}
@@ -542,15 +544,8 @@ func (l *Learner) NoteRaceEpoch(epoch uint64) {
 			l.journeys = l.journeys[drop:]
 		}
 	}
-	// Settled maps keep last-good ribbons; learn sections may decay for next rebuild.
-	// Early maps still push decayed silhouette so coverage can grow across races.
-	settled := l.sessionCount >= settleSessionFloor && len(l.display) > 0
-	if !settled {
-		l.display = cloneSections(l.sections)
-		l.ribbons = sectionsToRibbons(l.display)
-		l.revision++
-		l.pushRibbon = true
-	}
+	// Never push decayed geom onto the map — last-good display stays until a
+	// clearly better rebuild promotes (holes at sess 7/18 came from epoch rewrite).
 	l.geomDirty = true
 	l.rebuildGen++ // cancel in-flight rebuild
 	l.lastRebuild = time.Time{} // due on next worker tick
@@ -572,12 +567,7 @@ func (l *Learner) NoteRaceEpoch(epoch uint64) {
 		built := computeSections(all, prev, session, priorPts)
 		l.mu.Lock()
 		if l.trackID == track {
-			if !l.applyBuiltSectionsLocked(built) && !settled {
-				l.display = cloneSections(l.sections)
-				l.ribbons = sectionsToRibbons(l.display)
-				l.revision++
-				l.pushRibbon = true
-			}
+			l.applyBuiltSectionsLocked(built)
 		}
 		_ = l.flushLocked()
 	}
@@ -985,7 +975,7 @@ func (l *Learner) noteLapFinishLocked(s Sample) {
 }
 
 func (l *Learner) maybeLockSectorPathLocked() {
-	if l.sectorLocked || !l.sectorHasFinish {
+	if !l.sectorHasFinish {
 		return
 	}
 	src := l.display
@@ -993,20 +983,46 @@ func (l *Learner) maybeLockSectorPathLocked() {
 		src = l.sections
 	}
 	pts, width, closed, ok := solidSectorPath(src)
+	asphalt := ok
 	if !ok {
-		// Ribbons still fragmented — fall back to a solid closed journey (old lapTrace stability).
+		// Ribbons still fragmented — fall back to a solid closed journey.
 		pts, width, closed, ok = solidPathFromJourneys(l.journeys, l.active)
 	}
 	if !ok {
 		return
 	}
+	width = math.Max(width, maxSectionWidth(src))
+	if width < 8 {
+		width = 8
+	}
 	origin := nearestArcOnPath(pts, closed, l.sectorFinishX, l.sectorFinishZ)
+	if l.sectorLocked {
+		// Upgrade journey lock → asphalt centreline + full strip width when ready.
+		if asphalt && (width > l.sectorPathWidth+0.5 || len(pts) > len(l.sectorPath)+4) {
+			l.sectorPath = pts
+			l.sectorPathWidth = width
+			l.sectorPathClosed = closed
+			l.sectorOriginOff = origin
+			l.saveSectorAnchorLocked()
+		}
+		return
+	}
 	l.sectorPath = pts
 	l.sectorPathWidth = width
 	l.sectorPathClosed = closed
 	l.sectorOriginOff = origin
 	l.sectorLocked = true
 	l.saveSectorAnchorLocked()
+}
+
+func maxSectionWidth(secs []Section) float64 {
+	w := 0.0
+	for _, s := range secs {
+		if s.Width > w {
+			w = s.Width
+		}
+	}
+	return w
 }
 
 func (l *Learner) saveSectorAnchorLocked() {

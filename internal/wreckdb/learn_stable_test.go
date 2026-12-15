@@ -78,8 +78,8 @@ func TestNoteRaceEpochMarksDirtyWithoutHoldingComputeWhenWorkerOn(t *testing.T) 
 	if !l.geomDirty {
 		t.Fatal("epoch must mark geomDirty for worker rebuild")
 	}
-	if l.revision <= beforeRev {
-		t.Fatal("epoch must push decayed ribbons (revision bump)")
+	if l.revision != beforeRev {
+		t.Fatal("epoch must not push decayed ribbons onto display")
 	}
 	if l.sessionCount < 2 {
 		t.Fatalf("sessionCount want >=2 got %d", l.sessionCount)
@@ -108,14 +108,15 @@ func TestSnapshotOmitsRibbonsAfterAck(t *testing.T) {
 	if len(second.Ribbons) != 0 {
 		t.Fatalf("acked revision must omit ribbons, got %d", len(second.Ribbons))
 	}
-	// New geom → new revision → ribbons again until ack.
+	// Clearly better geom → new revision → ribbons again until ack.
 	next := []Section{{
-		Points: []RibbonPoint{{X: 20, Z: 20}, {X: 60, Z: 20}, {X: 100, Z: 24}},
-		Width:  10,
-		Hits:   8,
+		Points: ovalPoints(0, 0, 110, 36, 20),
+		Closed: true,
+		Width:  12,
+		Hits:   20,
 	}}
 	if !l.applyBuiltSectionsLocked(next) {
-		t.Fatal("expected geom publish")
+		t.Fatal("expected better geom publish")
 	}
 	third := l.Snapshot()
 	if third.Revision <= first.Revision || len(third.Ribbons) == 0 {

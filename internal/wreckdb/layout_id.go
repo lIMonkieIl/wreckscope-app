@@ -20,6 +20,74 @@ func LearnStoreID(trackID, trackName string) string {
 	return id + "#" + slug
 }
 
+// stickyLearnStoreID avoids mid-session remints when telemetry fills in a name
+// after we already started learning under the raw track id (sess 2→1 wipe).
+// Real layout changes (distinct non-empty slugs, e.g. Race↔Crash) still remint.
+// Returns (storeID, remint).
+func stickyLearnStoreID(curStore, curGameID, curName, rawID, newName string) (string, bool) {
+	rawID = strings.TrimSpace(rawID)
+	if rawID == "" {
+		return "", true
+	}
+	want := LearnStoreID(rawID, newName)
+	if curStore == "" {
+		return want, true
+	}
+	if want == curStore {
+		return curStore, false
+	}
+	// Different game track id → always remint.
+	if curGameID != "" && curGameID != rawID && !storeBelongsToGame(curStore, rawID) {
+		return want, true
+	}
+	if !storeBelongsToGame(curStore, rawID) && curStore != rawID {
+		return want, true
+	}
+	curSlug := storeSlug(curStore, curGameID)
+	newSlug := slugLayoutName(newName)
+	// Name fill-in: learning under raw id, name arrives → keep raw key.
+	if curStore == rawID && newSlug != "" {
+		return curStore, false
+	}
+	// Brief empty-name packet while we already have a slugged key → keep slug.
+	if newSlug == "" && curSlug != "" && storeBelongsToGame(curStore, rawID) {
+		return curStore, false
+	}
+	// Both slugged and different → real layout switch (Race↔Crash / oval↔figure-8 name).
+	if curSlug != "" && newSlug != "" && curSlug != newSlug {
+		return want, true
+	}
+	// Same slug family / rename noise — keep current.
+	if storeBelongsToGame(curStore, rawID) {
+		return curStore, false
+	}
+	return want, true
+}
+
+func storeBelongsToGame(storeID, gameTrackID string) bool {
+	storeID = strings.TrimSpace(storeID)
+	gameTrackID = strings.TrimSpace(gameTrackID)
+	if storeID == "" || gameTrackID == "" {
+		return false
+	}
+	if storeID == gameTrackID {
+		return true
+	}
+	return strings.HasPrefix(storeID, gameTrackID+"#")
+}
+
+func storeSlug(storeID, gameTrackID string) string {
+	storeID = strings.TrimSpace(storeID)
+	gameTrackID = strings.TrimSpace(gameTrackID)
+	if gameTrackID != "" && strings.HasPrefix(storeID, gameTrackID+"#") {
+		return storeID[len(gameTrackID)+1:]
+	}
+	if i := strings.IndexByte(storeID, '#'); i >= 0 && i+1 < len(storeID) {
+		return storeID[i+1:]
+	}
+	return ""
+}
+
 // PreviewAssetID picks the track-preview PNG basename (no .png) for a layout.
 // has reports whether "{id}.png" exists in the preview set. General heuristics —
 // no per-track hardcodes: reverse / alt (crash|derby|…) / main (race|main|…).

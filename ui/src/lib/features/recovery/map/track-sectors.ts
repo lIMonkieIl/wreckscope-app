@@ -106,6 +106,17 @@ function dedupeJoins(points: SectorPoint[]): SectorPoint[] {
 	return out.length >= 2 ? out : points;
 }
 
+/** Full asphalt-strip width floor (world m) — ticks must span the painted road. */
+export const ASPHALT_STRIP_MIN = 10;
+
+export function asphaltStripWidth(ribbons: RibbonIn[] | null | undefined): number {
+	let w = ASPHALT_STRIP_MIN;
+	for (const r of ribbons || []) {
+		if (Number.isFinite(r.width) && r.width > w) w = r.width;
+	}
+	return w;
+}
+
 export function pathFromPoints(
 	points: SectorPoint[],
 	width: number,
@@ -137,7 +148,7 @@ export function pathFromPoints(
 		points: clean,
 		distances,
 		length,
-		width: Math.max(3.5, width || 8),
+		width: Math.max(ASPHALT_STRIP_MIN, width || ASPHALT_STRIP_MIN),
 		closed,
 		originOffset: offset,
 	};
@@ -237,14 +248,14 @@ export function pathFromRibbons(ribbons: RibbonIn[]): SectorPath | null {
 	);
 	// Close when ends nearly meet (oval under reconstruction still benefits from wrap).
 	const closed = openLen > 50 && gap <= Math.min(100, Math.max(25, openLen * 0.12));
-	return pathFromPoints(chain, width, closed, 0);
+	return pathFromPoints(chain, Math.max(width, asphaltStripWidth(ribbons)), closed, 0);
 }
 
-/** Paint heading: atan2(dz, dx) — matches rescue-map tick perpendiculars. */
+/** Travel heading atan2(dx, dz) — matches finish capture + prepareSectorPath. */
 function headingAt(points: SectorPoint[], index: number): number {
 	const a = points[Math.max(0, index - 1)];
 	const b = points[Math.min(points.length - 1, index + 1)];
-	return Math.atan2(b.z - a.z, b.x - a.x);
+	return Math.atan2(b.x - a.x, b.z - a.z);
 }
 
 /** Nearest arc-length along path to a world point (includes closing segment when closed). */
@@ -373,7 +384,7 @@ export function placeAlongPath(
 		return {
 			x: a.x + (b.x - a.x) * t,
 			z: a.z + (b.z - a.z) * t,
-			heading: Math.atan2(b.z - a.z, b.x - a.x),
+			heading: Math.atan2(b.x - a.x, b.z - a.z),
 			halfWidth,
 		};
 	}
@@ -388,7 +399,7 @@ export function placeAlongPath(
 		return {
 			x: a.x + (b.x - a.x) * t,
 			z: a.z + (b.z - a.z) * t,
-			heading: Math.atan2(b.z - a.z, b.x - a.x),
+			heading: Math.atan2(b.x - a.x, b.z - a.z),
 			halfWidth,
 		};
 	}

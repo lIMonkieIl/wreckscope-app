@@ -5,6 +5,8 @@ import {
 } from './track-outline';
 import { bakeOverlayReady, bakeTintColour, type TrackBakeMeta } from './track-bake';
 import {
+	ASPHALT_STRIP_MIN,
+	asphaltStripWidth,
 	buildSectorMarks,
 	pathFromPoints,
 	pathFromRibbons,
@@ -316,17 +318,23 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		return [race.sectorCount ?? 0, race.sectorFract1 ?? '', race.sectorFract2 ?? ''].join(':');
 	}
 	/**
-	 * Prefer solid path for placement. When ribbons are fragmented, use closed
-	 * lapTrace (old stability) instead of locking onto dual/offset strips.
+	 * Prefer solid asphalt ribbons for placement. LapTrace only while ribbons
+	 * are fragmented — never lock sectors onto a skinny driven line forever.
 	 */
 	function resolveSectorPath(): SectorPath | null {
-		const fragmented = ribbonsLookFragmented(trackRibbons);
 		const fromRibbons = pathFromRibbons(trackRibbons);
-		if (fallbackLapPath && pathIsSolidForLock(fallbackLapPath)) {
-			if (fragmented || !pathIsSolidForLock(fromRibbons)) return fallbackLapPath;
+		if (pathIsSolidForLock(fromRibbons) && fromRibbons) {
+			const w = Math.max(fromRibbons.width, asphaltStripWidth(trackRibbons));
+			return { ...fromRibbons, width: w };
 		}
-		if (pathIsSolidForLock(fromRibbons)) return fromRibbons;
-		if (fallbackLapPath && pathIsSolidForLock(fallbackLapPath)) return fallbackLapPath;
+		if (fallbackLapPath && pathIsSolidForLock(fallbackLapPath)) {
+			const w = Math.max(
+				fallbackLapPath.width,
+				asphaltStripWidth(trackRibbons),
+				ASPHALT_STRIP_MIN,
+			);
+			return { ...fallbackLapPath, width: w };
+		}
 		return null;
 	}
 	function cloneSectorPath(path: SectorPath): SectorPath {
@@ -339,10 +347,30 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			originOffset: path.originOffset,
 		};
 	}
+	function withAsphaltWidth(path: SectorPath): SectorPath {
+		const w = Math.max(path.width, asphaltStripWidth(trackRibbons), ASPHALT_STRIP_MIN);
+		return w === path.width ? path : { ...path, width: w };
+	}
 	function tryLockSectors(path: SectorPath, anchor: FinishAnchor) {
-		if (sectorLocked || !pathIsSolidForLock(path)) return;
-		if (!Number.isFinite(anchor.heading)) return;
-		lockedSectorPath = cloneSectorPath(path);
+		if (!pathIsSolidForLock(path) || !Number.isFinite(anchor.heading)) return;
+		const next = withAsphaltWidth(path);
+		if (sectorLocked && lockedSectorPath) {
+			// Upgrade journey/narrow lock → asphalt centreline + full strip width.
+			const asphalt = pathFromRibbons(trackRibbons);
+			if (pathIsSolidForLock(asphalt) && asphalt) {
+				const wide = withAsphaltWidth(asphalt);
+				if (
+					wide.width > lockedSectorPath.width + 0.4 ||
+					wide.points.length > lockedSectorPath.points.length + 4
+				) {
+					lockedSectorPath = cloneSectorPath(wide);
+					lockedFinish = { x: anchor.x, z: anchor.z, heading: anchor.heading };
+					refreshSectorMarks(true);
+				}
+			}
+			return;
+		}
+		lockedSectorPath = cloneSectorPath(next);
 		lockedFinish = { x: anchor.x, z: anchor.z, heading: anchor.heading };
 		sectorLocked = true;
 	}
@@ -372,7 +400,11 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		) {
 			return;
 		}
-		const width = Math.max(3.5, learn.sectorPathWidth || 8);
+		const width = Math.max(
+			ASPHALT_STRIP_MIN,
+			learn.sectorPathWidth || ASPHALT_STRIP_MIN,
+			asphaltStripWidth(trackRibbons),
+		);
 		const path = pathFromPoints(
 			learn.sectorPath.map((p) => ({ x: p.x, y: p.y, z: p.z })),
 			width,
@@ -397,16 +429,28 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 	function refreshSectorMarks(force = false) {
 		const trackId = latest?.trackLearn?.trackId || heldTrackLearn?.trackId || '';
 		const fracs = raceFracKey(latest?.race);
-		// Locked: only Pino fracs / track id can refresh — ignore publish reshape.
+		// Locked finish stays; asphalt path/width may upgrade when ribbons solidify.
 		if (sectorLocked && lockedSectorPath && lockedFinish) {
-			const key = ['locked', trackId, fracs].join('|');
+			tryLockSectors(lockedSectorPath, lockedFinish);
+			const key = [
+				'locked',
+				trackId,
+				fracs,
+				lockedSectorPath.width.toFixed(2),
+				lockedSectorPath.points.length,
+			].join('|');
 			if (!force && key === sectorPathKey) return;
 			sectorPathKey = key;
 			if (!trackId) {
 				sectorMarks = [];
 				return;
 			}
-			sectorMarks = buildSectorMarks(trackId, lockedSectorPath, latest?.race, lockedFinish);
+			sectorMarks = buildSectorMarks(
+				trackId,
+				withAsphaltWidth(lockedSectorPath),
+				latest?.race,
+				lockedFinish,
+			);
 			return;
 		}
 		// No early spine S/F — start grid ≠ finish. Wait for true lap-line anchor.
@@ -912,20 +956,22 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			features.append(hud);
 		}
 		function featureMark(mark: SectorMark) {
+			// Place tick ends in world asphalt space (full strip), then project —
+			// heading is travel atan2(dx,dz); left perp is (-tz, tx).
+			const half = Math.max(ASPHALT_STRIP_MIN * 0.5, mark.halfWidth || ASPHALT_STRIP_MIN * 0.5);
+			const tx = Math.sin(mark.heading);
+			const tz = Math.cos(mark.heading);
+			const px = -tz;
+			const pz = tx;
+			const [x1, y1] = point({ x: mark.x - px * half, z: mark.z - pz * half });
+			const [x2, y2] = point({ x: mark.x + px * half, z: mark.z + pz * half });
 			const [fx, fy] = point({ x: mark.x, z: mark.z });
-			// Tick length = mapScale × asphalt-strip half-width (world → screen).
-			const half = Math.max(4, mark.halfWidth * scale);
-			const [dx, dy] = rotate(
-				-Math.sin(mark.heading) * half,
-				-Math.cos(mark.heading) * half,
-				cameraAngle,
-			);
 			const tick = (stroke: string, strokeWidth: number) =>
 				node('line', {
-					x1: fx - dx,
-					y1: fy - dy,
-					x2: fx + dx,
-					y2: fy + dy,
+					x1,
+					y1,
+					x2,
+					y2,
 					stroke,
 					'stroke-width': strokeWidth,
 					'stroke-linecap': 'round',
