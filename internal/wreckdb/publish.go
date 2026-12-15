@@ -38,9 +38,9 @@ func (d *DB) SaveTrackPublish(trackID string, revision uint64, sections []Sectio
 		return 0, err
 	}
 	res, err := tx.Exec(
-		`INSERT INTO track_publishes(track_id, revision, created_at, active, sections_json, note)
-		 VALUES(?, ?, ?, 1, ?, ?)`,
-		trackID, revision, now, string(raw), note,
+		`INSERT INTO track_publishes(track_id, revision, created_at, active, sections_json, note, geom_code)
+		 VALUES(?, ?, ?, 1, ?, ?, ?)`,
+		trackID, revision, now, string(raw), note, CurrentGeomCode,
 	)
 	if err != nil {
 		return 0, err

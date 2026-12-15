@@ -17,11 +17,11 @@ const (
 	corridorLatPercentileHi = 0.89 // light promote when sessions high (still << fence)
 	corridorLatReject     = 7.0  // metres — reject runoff / outer-fence laterals
 	corridorCollapseDist  = 5.2  // tight double-strip only; wider pinches open via X-split
-	corridorGhostAbsorb   = 11.0 // mean-nearest under this → stacked same-asphalt ghost (was 7; dual oval strips)
-	corridorJoinSnap      = 40.0 // lobe↔straight / oval end snaps (was 28; dense-pack gaps)
+	corridorGhostAbsorb   = 14.0 // mean-nearest under this → stacked same-asphalt ghost (was 11; residual dual oval)
+	corridorJoinSnap      = 52.0 // lobe↔straight / oval end snaps (was 40; half-oval gaps)
 	// Paperclip long arms: end-to-end collinear gaps often exceed join snap.
-	corridorCollinearGap = 70.0
-	corridorCollinearCos = 0.90 // same-way end tangents (reject opposite parallel)
+	corridorCollinearGap = 95.0
+	corridorCollinearCos = 0.85 // same-way end tangents (reject opposite parallel)
 	// Driven samples farther than this from every section → orphan run (Bonebreaker lobe).
 	corridorOrphanDist = 12.0
 	corridorOrphanMinLen = 35.0 // metres of uncovered journey before we force cover
@@ -89,6 +89,8 @@ func corridorRoad(journeys []*Journey, sessions int) []Section {
 	out = bridgeOrphanDrivenRuns(out, usable, sessions)
 	out = bridgeCollinearArmGaps(out, corridorCollinearGap)
 	out = stitchContinuousCorridors(out, corridorJoinSnap)
+	// Orphan/stitch can reintroduce stacked same-asphalt strokes — final absorb.
+	out = absorbParallelGhostSections(out)
 	out = expandWidthToCoverPack(out, samples, sessions)
 	return out
 }
@@ -129,6 +131,9 @@ func stitchContinuousCorridors(secs []Section, joinDist float64) []Section {
 	if len(secs) < 2 {
 		return secs
 	}
+	if joinDist < 1 {
+		joinDist = corridorJoinSnap
+	}
 	out := make([]Section, len(secs))
 	for i := range secs {
 		out[i] = secs[i]
@@ -146,6 +151,27 @@ func stitchContinuousCorridors(secs []Section, joinDist float64) []Section {
 					continue
 				}
 				if elevLayerDistinct(out[i].Points, out[j].Points) {
+					continue
+				}
+				// Prefer collinear end-bridge (inserts mid points) when ends nearly meet.
+				if joined, ok := tryCollinearEndJoin(out[i].Points, out[j].Points, joinDist); ok {
+					out[i].Points = softSmoothOpen(joined, 1)
+					out[i].Closed = false
+					if out[j].Hits > out[i].Hits {
+						out[i].Hits = out[j].Hits
+					}
+					if out[j].Width > out[i].Width {
+						out[i].Width = out[j].Width
+					}
+					out = append(out[:j], out[j+1:]...)
+					changed = true
+					break
+				}
+				if sectionsAreCrossingArms(out[i].Points, out[j].Points) {
+					continue
+				}
+				endGap := nearestEndGap(out[i].Points, out[j].Points)
+				if endGap > joinDist {
 					continue
 				}
 				joined := concatenateNearPolylines(out[i].Points, out[j].Points, joinDist)
@@ -172,6 +198,25 @@ func stitchContinuousCorridors(secs []Section, joinDist float64) []Section {
 		}
 	}
 	return out
+}
+
+// nearestEndGap is the smallest end-to-end distance across orientations.
+func nearestEndGap(a, b []RibbonPoint) float64 {
+	if len(a) < 1 || len(b) < 1 {
+		return math.MaxFloat64
+	}
+	endsA := [2]RibbonPoint{a[0], a[len(a)-1]}
+	endsB := [2]RibbonPoint{b[0], b[len(b)-1]}
+	best := math.MaxFloat64
+	for _, ea := range endsA {
+		for _, eb := range endsB {
+			d := math.Hypot(ea.X-eb.X, ea.Z-eb.Z)
+			if d < best {
+				best = d
+			}
+		}
+	}
+	return best
 }
 
 // expandWidthToCoverPack: dense-core width; light session promote toward asphalt strip.
@@ -940,8 +985,8 @@ func sectionsAreParallelGhost(a, b Section) bool {
 	if thresh < corridorGhostAbsorb {
 		thresh = corridorGhostAbsorb
 	}
-	// Slightly looser cover fraction — stacked lobe ghosts rarely hit 72% mutual.
-	coverFrac := 0.55
+	// Looser cover — residual dual ovals often sit at ~45–55% mutual after half-shift.
+	coverFrac := 0.42
 	dAB := meanNearestDist(a.Points, b.Points)
 	dBA := meanNearestDist(b.Points, a.Points)
 	if dAB <= thresh && sectionCoverFraction(a.Points, b.Points, thresh) >= coverFrac {
@@ -950,12 +995,16 @@ func sectionsAreParallelGhost(a, b Section) bool {
 	if dBA <= thresh && sectionCoverFraction(b.Points, a.Points, thresh) >= coverFrac {
 		return true
 	}
+	// Both mean-nearest under ghost band → stacked same asphalt even if cover is patchy.
+	if dAB <= corridorGhostAbsorb*1.15 && dBA <= corridorGhostAbsorb*1.15 {
+		return true
+	}
 	// Short fragment on the SAME arm only — opposite-lobe centroids must survive.
 	la, lb := polylineLength(a.Points), polylineLength(b.Points)
 	ca, cb := sectionCentroid(a.Points), sectionCentroid(b.Points)
-	sameArm := math.Hypot(ca.X-cb.X, ca.Z-cb.Z) <= 55
+	sameArm := math.Hypot(ca.X-cb.X, ca.Z-cb.Z) <= 80
 	if sameArm && la > 1 && lb > 1 {
-		shortNear := (la < lb*0.5 && dBA <= thresh*1.6) || (lb < la*0.5 && dAB <= thresh*1.6)
+		shortNear := (la < lb*0.55 && dBA <= thresh*1.75) || (lb < la*0.55 && dAB <= thresh*1.75)
 		if shortNear {
 			return true
 		}
@@ -966,8 +1015,8 @@ func sectionsAreParallelGhost(a, b Section) bool {
 		if dBA < closeD {
 			closeD = dBA
 		}
-		if closeD <= 32 && (sectionCoverFraction(a.Points, b.Points, 28) >= 0.4 ||
-			sectionCoverFraction(b.Points, a.Points, 28) >= 0.4) {
+		if closeD <= 36 && (sectionCoverFraction(a.Points, b.Points, 30) >= 0.35 ||
+			sectionCoverFraction(b.Points, a.Points, 30) >= 0.35) {
 			return true
 		}
 	}
@@ -1964,7 +2013,8 @@ func tryCollinearEndJoin(a, b []RibbonPoint, maxGap float64) ([]RibbonPoint, boo
 		midZ := (left[len(left)-1].Z + right[0].Z) * 0.5
 		along := (midX-left[len(left)-1].X)*lt.x + (midZ-left[len(left)-1].Z)*lt.z
 		lat := math.Hypot(midX-left[len(left)-1].X-lt.x*along, midZ-left[len(left)-1].Z-lt.z*along)
-		if lat > 5.5 {
+		// Allow up to ~asphalt half-width so mild exit drift still seals the arm.
+		if lat > 8.0 {
 			return
 		}
 		bridged := append(append([]RibbonPoint(nil), left...), bridgePoints(left[len(left)-1], right[0], gap)...)

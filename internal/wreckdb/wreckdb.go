@@ -16,7 +16,7 @@ import (
 
 const (
 	fileName = "wreckscope.db"
-	schemaV  = "9" // completed-lap HUD + orphan driven cover (wipe recommended for Bonebreaker hold)
+	schemaV  = "10" // geom_code auto-discard stale published geometry (keep journeys)
 )
 
 // Cell is one learned footprint cell (world units / CellSize).
@@ -34,6 +34,7 @@ type TrackMeta struct {
 	Name         string
 	SessionCount int
 	CellCount    int
+	GeomCode     string // learn/corridor publish stamp; mismatch → auto-discard sections
 }
 
 // DB wraps wreckscope.db under %AppData%\WreckScope\.
@@ -145,17 +146,24 @@ func (d *DB) migrate() error {
 	// Additive columns for DBs created at earlier schema versions.
 	for _, alter := range []string{
 		`ALTER TABLE tracks ADD COLUMN session_count INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE tracks ADD COLUMN geom_code TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE track_cells ADD COLUMN hits INTEGER NOT NULL DEFAULT 1`,
 		`ALTER TABLE track_cells ADD COLUMN last_hit INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE track_bins ADD COLUMN path_json TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE track_publishes ADD COLUMN geom_code TEXT NOT NULL DEFAULT ''`,
 	} {
-		_, _ = d.sql.Exec(alter) // ignore "duplicate column"
+		_, _ = d.sql.Exec(alter) // ignore "duplicate column" / missing table
 	}
 	if err := migrateV2Tables(d); err != nil {
 		return err
 	}
+	// track_publishes exists after v2 — re-try geom_code column for fresh creates.
+	_, _ = d.sql.Exec(`ALTER TABLE track_publishes ADD COLUMN geom_code TEXT NOT NULL DEFAULT ''`)
 	if err := migrateSectorAnchorTable(d); err != nil {
 		return err
+	}
+	if err := d.ensureGeomCode(); err != nil {
+		return fmt.Errorf("geom_code: %w", err)
 	}
 	_, err := d.sql.Exec(
 		`INSERT INTO schema_meta(key, value) VALUES('version', ?)
@@ -201,9 +209,9 @@ func (d *DB) LoadTrack(trackID string) (TrackMeta, error) {
 	}
 	m.ID = trackID
 	err := d.sql.QueryRow(
-		`SELECT name, cell_count, session_count FROM tracks WHERE id = ?`,
+		`SELECT name, cell_count, session_count, geom_code FROM tracks WHERE id = ?`,
 		trackID,
-	).Scan(&m.Name, &m.CellCount, &m.SessionCount)
+	).Scan(&m.Name, &m.CellCount, &m.SessionCount, &m.GeomCode)
 	if err == sql.ErrNoRows {
 		return m, nil
 	}

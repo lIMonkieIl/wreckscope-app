@@ -30,12 +30,13 @@ func (d *DB) ReplaceTrackLearn(trackID, trackName string, sections []SectionReco
 		sessionCount = 0
 	}
 	if _, err := tx.Exec(
-		`INSERT INTO tracks(id, name, updated_at, cell_count, session_count) VALUES(?, ?, ?, 0, ?)
+		`INSERT INTO tracks(id, name, updated_at, cell_count, session_count, geom_code) VALUES(?, ?, ?, 0, ?, ?)
 		 ON CONFLICT(id) DO UPDATE SET
 		   name=CASE WHEN excluded.name != '' THEN excluded.name ELSE tracks.name END,
 		   updated_at=excluded.updated_at,
-		   session_count=MAX(tracks.session_count, excluded.session_count)`,
-		trackID, trackName, now, sessionCount,
+		   session_count=MAX(tracks.session_count, excluded.session_count),
+		   geom_code=excluded.geom_code`,
+		trackID, trackName, now, sessionCount, CurrentGeomCode,
 	); err != nil {
 		return err
 	}

@@ -468,6 +468,13 @@ func (l *Learner) SetTrack(trackID, trackName string) {
 				l.trackName = meta.Name
 			}
 		}
+		// Learn-rule bump: drop stale last-good / sections; keep journeys + sessions.
+		if discarded, err := l.db.DiscardStaleTrackGeometry(storeID); err == nil && discarded {
+			l.sections = nil
+			l.display = nil
+			l.ribbons = nil
+			l.pushRibbon = true
+		}
 		if loaded, err := l.db.LoadJourneys(storeID); err == nil && len(loaded) > 0 {
 			l.journeys = loaded
 			l.trimJourneysLocked()
