@@ -5,13 +5,9 @@ import {
 } from './track-outline';
 import { bakeOverlayReady, bakeTintColour, type TrackBakeMeta } from './track-bake';
 import {
-	ASPHALT_STRIP_MIN,
-	asphaltStripWidth,
+	CLOSED_LAP_TICK_HALF,
 	buildSectorMarks,
 	pathFromPoints,
-	pathFromRibbons,
-	pathIsSolidForLock,
-	ribbonsLookFragmented,
 	type FinishAnchor,
 	type SectorMark,
 	type SectorPath,
@@ -248,23 +244,19 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 	const carHeadings = new Map<number, number>(),
 		lapState = new Map<number, { lap: number }>(),
 		lapTrace = new Map<number, Point[]>();
-	/** Durable sector boundary marks (ribbon-primary; lapTrace fallback). */
+	/** Sector / finish marks from driven closedLap only (ribbons = road). */
 	let sectorMarks: SectorMark[] = [];
 	let sectorPathKey = '';
-	/** True lap-count / timing line from lap++ — anchors frac 0 (not race grid). */
+	/** True lap-count / timing line from lap++ (not race grid). */
 	let finishAnchor: FinishAnchor | null = null;
-	/** Race start grid — separate mark from finish. */
+	/** Race start = front-row grid cars (not slow-cluster). */
 	let raceStartAnchor: FinishAnchor | null = null;
 	let raceStartArmed = false;
 	/**
-	 * After first good finish + path, freeze placement (old closedLap stability).
-	 * Still refresh Pino fracs; do not rebind to every publish reshape.
+	 * Old stable: freeze driven closedLap after first good lap++.
+	 * Refresh Pino fracs only — never rebind onto learn ribbons.
 	 */
-	let sectorLocked = false;
-	let lockedSectorPath: SectorPath | null = null;
-	let lockedFinish: FinishAnchor | null = null;
-	/** LapTrace fallback path after a closed lap (temporary until ribbons exist). */
-	let fallbackLapPath: SectorPath | null = null;
+	let closedLap: SectorPath | null = null;
 	let zoom = 1,
 		viewCenter: Point | null = null,
 		mapProjection: Projection | null = null;
@@ -287,12 +279,11 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 	}
 	function resetMapHistory() {
 		trackSamples.clear();
-		// Keep learned ribbons + durable finish across race epoch (LearnStoreID).
+		// Keep learned ribbons + closedLap/finish across race epoch (LearnStoreID).
 		carHeadings.clear();
 		lapState.clear();
 		lapTrace.clear();
-		fallbackLapPath = null;
-		// New race → re-arm race-start grid capture (finish stays).
+		// New race → re-arm front-row grid capture (finish/closedLap stay).
 		raceStartAnchor = null;
 		raceStartArmed = true;
 		trackBounds = null;
@@ -307,7 +298,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		followedSlot = null;
 		updateZoomControls(1);
 		lastTrackRender = 0;
-		// Re-paint marks with same locked path (Pino fracs may change next race).
+		// Re-paint marks with same closedLap (Pino fracs may change next race).
 		refreshSectorMarks(true);
 	}
 	function resetSectorState() {
@@ -316,192 +307,91 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		finishAnchor = null;
 		raceStartAnchor = null;
 		raceStartArmed = false;
-		sectorLocked = false;
-		lockedSectorPath = null;
-		lockedFinish = null;
-		fallbackLapPath = null;
+		closedLap = null;
 	}
 	function raceFracKey(race?: RaceDetails | null): string {
 		if (!race) return '';
 		return [race.sectorCount ?? 0, race.sectorFract1 ?? '', race.sectorFract2 ?? ''].join(':');
 	}
 	/**
-	 * Prefer solid asphalt ribbons for placement. LapTrace only while ribbons
-	 * are fragmented — never lock sectors onto a skinny driven line forever.
+	 * Finish pose only from learn — never hydrate ribbon sectorPath for paint.
+	 * ClosedLap must come from a driven lapTrace this session (or later persist).
 	 */
-	function resolveSectorPath(): SectorPath | null {
-		const fromRibbons = pathFromRibbons(trackRibbons);
-		if (pathIsSolidForLock(fromRibbons) && fromRibbons) {
-			const w = Math.max(fromRibbons.width, asphaltStripWidth(trackRibbons));
-			return { ...fromRibbons, width: w };
-		}
-		if (fallbackLapPath && pathIsSolidForLock(fallbackLapPath)) {
-			const w = Math.max(
-				fallbackLapPath.width,
-				asphaltStripWidth(trackRibbons),
-				ASPHALT_STRIP_MIN,
-			);
-			return { ...fallbackLapPath, width: w };
-		}
-		return null;
-	}
-	function cloneSectorPath(path: SectorPath): SectorPath {
-		return {
-			points: path.points.map((p) => ({ x: p.x, y: p.y, z: p.z })),
-			distances: path.distances.slice(),
-			length: path.length,
-			width: path.width,
-			closed: path.closed,
-			originOffset: path.originOffset,
-		};
-	}
-	function withAsphaltWidth(path: SectorPath): SectorPath {
-		const w = Math.max(path.width, asphaltStripWidth(trackRibbons), ASPHALT_STRIP_MIN);
-		return w === path.width ? path : { ...path, width: w };
-	}
-	function tryLockSectors(path: SectorPath, anchor: FinishAnchor) {
-		if (!pathIsSolidForLock(path) || !Number.isFinite(anchor.heading)) return;
-		const next = withAsphaltWidth(path);
-		if (sectorLocked && lockedSectorPath) {
-			// Upgrade journey/narrow lock → asphalt centreline + full strip width.
-			const asphalt = pathFromRibbons(trackRibbons);
-			if (pathIsSolidForLock(asphalt) && asphalt) {
-				const wide = withAsphaltWidth(asphalt);
-				if (
-					wide.width > lockedSectorPath.width + 0.4 ||
-					wide.points.length > lockedSectorPath.points.length + 4
-				) {
-					lockedSectorPath = cloneSectorPath(wide);
-					lockedFinish = { x: anchor.x, z: anchor.z, heading: anchor.heading };
-					refreshSectorMarks(true);
-				}
-			}
-			return;
-		}
-		lockedSectorPath = cloneSectorPath(next);
-		lockedFinish = { x: anchor.x, z: anchor.z, heading: anchor.heading };
-		sectorLocked = true;
-	}
-	/** Hydrate durable finish/path from learn Snapshot (same track across races). */
 	function hydrateSectorsFromLearn(learn: TelemetrySnapshot['trackLearn']) {
 		if (!learn?.trackId) return;
+		if (finishAnchor || closedLap) return;
 		if (
-			learn.sectorHasFinish &&
-			Number.isFinite(learn.sectorFinishX) &&
-			Number.isFinite(learn.sectorFinishZ) &&
-			Number.isFinite(learn.sectorFinishHeading)
-		) {
-			if (!finishAnchor) {
-				finishAnchor = {
-					x: learn.sectorFinishX as number,
-					z: learn.sectorFinishZ as number,
-					heading: learn.sectorFinishHeading as number,
-				};
-			}
-		}
-		if (sectorLocked) return;
-		if (!learn.sectorLocked || !learn.sectorPath || learn.sectorPath.length < 16) return;
-		if (
+			!learn.sectorHasFinish ||
 			!Number.isFinite(learn.sectorFinishX) ||
 			!Number.isFinite(learn.sectorFinishZ) ||
 			!Number.isFinite(learn.sectorFinishHeading)
 		) {
 			return;
 		}
-		const width = Math.max(
-			ASPHALT_STRIP_MIN,
-			learn.sectorPathWidth || ASPHALT_STRIP_MIN,
-			asphaltStripWidth(trackRibbons),
-		);
-		const path = pathFromPoints(
-			learn.sectorPath.map((p) => ({ x: p.x, y: p.y, z: p.z })),
-			width,
-			!!learn.sectorPathClosed,
-			learn.sectorOriginOffset || 0,
-		);
-		if (!path || path.points.length < 16) return;
 		finishAnchor = {
 			x: learn.sectorFinishX as number,
 			z: learn.sectorFinishZ as number,
 			heading: learn.sectorFinishHeading as number,
 		};
-		lockedSectorPath = cloneSectorPath(path);
-		lockedFinish = {
-			x: finishAnchor.x,
-			z: finishAnchor.z,
-			heading: finishAnchor.heading,
-		};
-		sectorLocked = true;
+		// No marks until closedLap exists — finish alone is not enough for fracs.
 		refreshSectorMarks(true);
 	}
 	function refreshSectorMarks(force = false) {
 		const trackId = latest?.trackLearn?.trackId || heldTrackLearn?.trackId || '';
 		const fracs = raceFracKey(latest?.race);
-		// Locked finish stays; asphalt path/width may upgrade when ribbons solidify.
-		if (sectorLocked && lockedSectorPath && lockedFinish) {
-			tryLockSectors(lockedSectorPath, lockedFinish);
-			const key = [
-				'locked',
-				trackId,
-				fracs,
-				lockedSectorPath.width.toFixed(2),
-				lockedSectorPath.points.length,
-				raceStartAnchor
-					? `${raceStartAnchor.x.toFixed(0)}:${raceStartAnchor.z.toFixed(0)}`
-					: '',
-			].join('|');
-			if (!force && key === sectorPathKey) return;
-			sectorPathKey = key;
-			if (!trackId) {
-				sectorMarks = [];
-				return;
-			}
-			sectorMarks = buildSectorMarks(
-				trackId,
-				withAsphaltWidth(lockedSectorPath),
-				latest?.race,
-				lockedFinish,
-				raceStartAnchor,
-			);
-			return;
-		}
-		// No early spine S/F — start grid ≠ finish. Wait for true lap-line anchor.
-		if (!finishAnchor || !Number.isFinite(finishAnchor.heading)) {
-			const key = ['waiting', trackId, fracs].join('|');
-			if (!force && key === sectorPathKey) return;
-			sectorPathKey = key;
-			sectorMarks = [];
-			return;
-		}
-		const path = resolveSectorPath();
 		const key = [
+			'closedLap',
 			trackId,
-			trackLearnRevision,
 			fracs,
-			path
-				? `${path.length.toFixed(1)}:${path.width.toFixed(2)}:${path.closed ? 1 : 0}:${path.points.length}`
+			closedLap
+				? `${closedLap.length.toFixed(1)}:${closedLap.points.length}`
 				: '',
-			[
-				finishAnchor.x.toFixed(1),
-				finishAnchor.z.toFixed(1),
-				(finishAnchor.heading as number).toFixed(3),
-			].join(':'),
+			finishAnchor
+				? [
+						finishAnchor.x.toFixed(1),
+						finishAnchor.z.toFixed(1),
+						(finishAnchor.heading as number)?.toFixed?.(3) ?? '',
+					].join(':')
+				: '',
+			raceStartAnchor
+				? `${raceStartAnchor.x.toFixed(0)}:${raceStartAnchor.z.toFixed(0)}`
+				: '',
 		].join('|');
 		if (!force && key === sectorPathKey) return;
 		sectorPathKey = key;
-		if (!trackId || !path) {
+		if (!trackId || !closedLap || !finishAnchor) {
 			sectorMarks = [];
 			return;
 		}
-		sectorMarks = buildSectorMarks(trackId, path, latest?.race, finishAnchor, raceStartAnchor);
-		tryLockSectors(path, finishAnchor);
+		sectorMarks = buildSectorMarks(
+			trackId,
+			closedLap,
+			latest?.race,
+			finishAnchor,
+			raceStartAnchor,
+		);
 	}
 	/**
-	 * True finish = lap-line on lap++ (not start grid / ribbon spine).
-	 * First capture wins for everyone — no re-seat before lock.
+	 * True finish + closedLap from driven lapTrace on lap++ (old stable).
+	 * First good capture wins — never upgrade onto ribbons.
 	 */
-	function captureFinishAnchor(c: RecoveryCar, pos: Point, trace: Point[]) {
-		if (sectorLocked || finishAnchor) return;
+	function captureClosedLap(c: RecoveryCar, pos: Point, trace: Point[]) {
+		if (closedLap && finishAnchor) return;
+		if (trace.length <= 35) return;
+		const distances = [0];
+		for (let i = 1; i < trace.length; i++) {
+			distances.push(
+				distances[i - 1] +
+					Math.hypot(trace[i].x - trace[i - 1].x, trace[i].z - trace[i - 1].z),
+			);
+		}
+		const length = distances.at(-1) ?? 0;
+		if (
+			!(length > 100) ||
+			Math.hypot(trace[0].x - pos.x, trace[0].z - pos.z) >= Math.min(60, length * 0.05)
+		) {
+			return;
+		}
 		const prev = trace.length >= 2 ? trace[trace.length - 1] : trace[0];
 		let heading: number | undefined;
 		if (prev && Math.hypot(pos.x - prev.x, pos.z - prev.z) > 0.5) {
@@ -511,35 +401,43 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			if (Number.isFinite(deg)) heading = ((deg as number) * Math.PI) / 180;
 		}
 		if (!Number.isFinite(heading)) return;
+		const path = pathFromPoints(trace.slice(), CLOSED_LAP_TICK_HALF * 2, true, 0);
+		if (!path || path.points.length < 16) return;
 		finishAnchor = { x: pos.x, z: pos.z, heading };
+		closedLap = path;
 		refreshSectorMarks(true);
 	}
 	/**
-	 * Race-start grid: slow cars clustered at the beginning of a race epoch.
+	 * Race start = front-row grid (place 1–2), nearly stopped at race green.
 	 * Separate from lap finish — never labeled START/FINISH.
 	 */
 	function maybeCaptureRaceStart(cars: RecoveryCar[]) {
-		if (raceStartAnchor || !latest?.sessionRacing) return;
-		if (!raceStartArmed && finishAnchor) return;
-		const slow = mapCars(cars).filter(
-			(c) => Number.isFinite(c.x) && Number.isFinite(c.z) && (c.speed ?? 0) < 28,
+		if (raceStartAnchor || !latest?.sessionRacing || !raceStartArmed) return;
+		const live = mapCars(cars).filter(
+			(c) => Number.isFinite(c.x) && Number.isFinite(c.z) && Number.isFinite(c.place),
 		);
-		if (slow.length < 3) return;
+		// Front row: race places 1 and 2 (or sole P1).
+		const front = live
+			.filter((c) => c.place >= 1 && c.place <= 2)
+			.sort((a, b) => a.place - b.place);
+		if (!front.length) return;
+		// Still on grid — not rolling race pace.
+		if (front.some((c) => (c.speed ?? 0) >= 18)) return;
 		let sx = 0,
 			sz = 0;
-		for (const c of slow) {
+		for (const c of front) {
 			sx += c.x;
 			sz += c.z;
 		}
-		sx /= slow.length;
-		sz /= slow.length;
-		// Reject if the "grid" is already spread along the whole track.
+		sx /= front.length;
+		sz /= front.length;
+		// Front row should sit together (reject mid-race place noise).
 		let spread = 0;
-		for (const c of slow) spread = Math.max(spread, Math.hypot(c.x - sx, c.z - sz));
-		if (spread > 55) return;
+		for (const c of front) spread = Math.max(spread, Math.hypot(c.x - sx, c.z - sz));
+		if (spread > 22) return;
 		let heading = 0;
 		let nH = 0;
-		for (const c of slow) {
+		for (const c of front) {
 			const deg = carHeadings.get(c.slot);
 			if (!Number.isFinite(deg)) continue;
 			heading += ((deg as number) * Math.PI) / 180;
@@ -736,27 +634,9 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		const old = lapState.get(c.slot);
 		const pos = { x: c.x, y: c.y, z: c.z };
 		const trace = lapTrace.get(c.slot) || [];
-		// Lap cross → true S/F anchor (P0). Prefer local; first cross still counts.
-		if (old && c.lap === old.lap + 1 && trace.length > 5) {
-			captureFinishAnchor(c, pos, trace);
-		}
-		// LapTrace fallback only — primary sector path is published ribbons (early).
-		if (!fallbackLapPath && old && c.lap === old.lap + 1) {
-			if (trace.length > 35) {
-				const length = (() => {
-					let s = 0;
-					for (let i = 1; i < trace.length; i++)
-						s += Math.hypot(trace[i].x - trace[i - 1].x, trace[i].z - trace[i - 1].z);
-					return s;
-				})();
-				if (
-					length > 100 &&
-					Math.hypot(trace[0].x - pos.x, trace[0].z - pos.z) < Math.min(60, length * 0.05)
-				) {
-					fallbackLapPath = pathFromPoints(trace.slice(), 8, true);
-					refreshSectorMarks(true);
-				}
-			}
+		// Lap++ → freeze driven closedLap + finish (old stable; ribbons unused).
+		if (old && c.lap === old.lap + 1) {
+			captureClosedLap(c, pos, trace);
 		}
 		if (!old || c.lap !== old.lap) lapTrace.set(c.slot, [pos]);
 		else {
@@ -1009,9 +889,8 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			features.append(hud);
 		}
 		function featureMark(mark: SectorMark) {
-			// Place tick ends in world asphalt space (full strip), then project —
-			// heading is travel atan2(dx,dz); left perp is (-tz, tx).
-			const half = Math.max(ASPHALT_STRIP_MIN * 0.5, mark.halfWidth || ASPHALT_STRIP_MIN * 0.5);
+			// Modest closedLap tick (world m) — not full dual-arm asphalt span.
+			const half = Math.max(3, mark.halfWidth || CLOSED_LAP_TICK_HALF);
 			const tx = Math.sin(mark.heading);
 			const tz = Math.cos(mark.heading);
 			const px = -tz;

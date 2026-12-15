@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestSectorAnchorPersistsAcrossSetTrack(t *testing.T) {
+func TestSectorFinishCapturedWithoutRibbonLock(t *testing.T) {
 	dir := t.TempDir()
 	PathOverride = filepath.Join(dir, "wreckscope.db")
 	t.Cleanup(func() { PathOverride = "" })
@@ -18,7 +18,6 @@ func TestSectorAnchorPersistsAcrossSetTrack(t *testing.T) {
 
 	learn := NewLearner(db)
 	learn.SetTrack("oval", "Oval")
-	storeID := learn.trackID
 
 	learn.mu.Lock()
 	learn.sectorHasFinish = true
@@ -47,25 +46,13 @@ func TestSectorAnchorPersistsAcrossSetTrack(t *testing.T) {
 	learn.sections = cloneSections(learn.display)
 	learn.maybeLockSectorPathLocked()
 	locked := learn.sectorLocked
+	hasFinish := learn.sectorHasFinish
 	learn.mu.Unlock()
-	if !locked {
-		t.Fatal("expected solid oval path to lock sectors")
+	if locked {
+		t.Fatal("ribbons must not lock sector path (closedLap paint is UI-only)")
 	}
-
-	learn2 := NewLearner(db)
-	learn2.SetTrack("oval", "Oval")
-	info := learn2.Snapshot()
-	if info.TrackID != storeID {
-		t.Fatalf("store id %q want %q", info.TrackID, storeID)
-	}
-	if !info.SectorLocked || !info.SectorHasFinish {
-		t.Fatalf("expected persisted sector lock, locked=%v finish=%v", info.SectorLocked, info.SectorHasFinish)
-	}
-	if len(info.SectorPath) < 16 {
-		t.Fatalf("persisted path too short: %d", len(info.SectorPath))
-	}
-	if info.SectorFinishX != 10 || info.SectorFinishZ != 20 {
-		t.Fatalf("finish mismatch %+v", info)
+	if !hasFinish {
+		t.Fatal("expected finish pose retained")
 	}
 }
 
@@ -95,7 +82,7 @@ func TestSolidSectorPathRejectsFragments(t *testing.T) {
 	}
 }
 
-func TestNoteRaceEpochKeepsSectorLock(t *testing.T) {
+func TestNoteRaceEpochKeepsFinishPose(t *testing.T) {
 	l := NewLearner(nil)
 	l.SetTrack("keep", "Keep")
 	l.mu.Lock()
@@ -103,11 +90,13 @@ func TestNoteRaceEpochKeepsSectorLock(t *testing.T) {
 	l.sectorFinishX = 1
 	l.sectorFinishZ = 2
 	l.sectorFinishHead = 0.5
-	l.sectorPath = []RibbonPoint{{X: 0, Z: 0}, {X: 50, Z: 0}, {X: 100, Z: 0}, {X: 100, Z: 30}, {X: 0, Z: 30}, {X: 0, Z: 0}}
-	l.sectorPathWidth = 10
-	l.sectorPathClosed = true
-	l.sectorLocked = true
-	l.display = []Section{{Points: append([]RibbonPoint(nil), l.sectorPath...), Closed: true, Width: 10, Hits: 10}}
+	// Stale ribbon lock must not be required; finish survives epoch.
+	l.display = []Section{{
+		Points: []RibbonPoint{{X: 0, Z: 0}, {X: 50, Z: 0}, {X: 100, Z: 0}, {X: 100, Z: 30}, {X: 0, Z: 30}, {X: 0, Z: 0}},
+		Closed: true,
+		Width:  10,
+		Hits:   10,
+	}}
 	l.sections = cloneSections(l.display)
 	l.ribbons = sectionsToRibbons(l.display)
 	l.epochArmed = true
@@ -117,7 +106,10 @@ func TestNoteRaceEpochKeepsSectorLock(t *testing.T) {
 
 	l.NoteRaceEpoch(2)
 	info := l.Snapshot()
-	if !info.SectorLocked {
-		t.Fatal("race epoch must not clear durable sector lock")
+	if !info.SectorHasFinish {
+		t.Fatal("race epoch must not clear finish pose")
+	}
+	if info.SectorFinishX != 1 || info.SectorFinishZ != 2 {
+		t.Fatalf("finish mismatch %+v", info)
 	}
 }

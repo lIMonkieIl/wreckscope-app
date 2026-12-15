@@ -16,7 +16,7 @@ import (
 
 const (
 	fileName = "wreckscope.db"
-	schemaV  = "7" // track_sector_anchors + display settle (wipe recommended)
+	schemaV  = "8" // closedLap sector paint; stop ribbon sector locks (wipe recommended)
 )
 
 // Cell is one learned footprint cell (world units / CellSize).

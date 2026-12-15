@@ -971,56 +971,13 @@ func (l *Learner) noteLapFinishLocked(s Sample) {
 	l.sectorFinishX = s.X
 	l.sectorFinishZ = s.Z
 	l.sectorFinishHead = s.Heading
-	l.maybeLockSectorPathLocked()
+	// Sector *paint* uses UI closedLap/lapTrace only. Do not lock ribbon paths.
 }
 
-func (l *Learner) maybeLockSectorPathLocked() {
-	if !l.sectorHasFinish {
-		return
-	}
-	src := l.display
-	if len(src) == 0 {
-		src = l.sections
-	}
-	pts, width, closed, ok := solidSectorPath(src)
-	asphalt := ok
-	if !ok {
-		// Ribbons still fragmented — fall back to a solid closed journey.
-		pts, width, closed, ok = solidPathFromJourneys(l.journeys, l.active)
-	}
-	if !ok {
-		return
-	}
-	width = math.Max(width, maxSectionWidth(src))
-	if width < 8 {
-		width = 8
-	}
-	origin := nearestArcOnPathHeading(pts, closed, l.sectorFinishX, l.sectorFinishZ, l.sectorFinishHead, true)
-	if l.sectorLocked {
-		// Upgrade journey lock → asphalt + heading-aware origin (paperclip strand).
-		originShift := math.Abs(origin - l.sectorOriginOff)
-		if l.sectorPathClosed && l.sectorPathWidth > 0 {
-			if originShift > l.sectorPathWidth*0.5 && originShift > 8 {
-				l.sectorOriginOff = origin
-				l.saveSectorAnchorLocked()
-			}
-		}
-		if asphalt && (width > l.sectorPathWidth+0.5 || len(pts) > len(l.sectorPath)+4) {
-			l.sectorPath = pts
-			l.sectorPathWidth = width
-			l.sectorPathClosed = closed
-			l.sectorOriginOff = origin
-			l.saveSectorAnchorLocked()
-		}
-		return
-	}
-	l.sectorPath = pts
-	l.sectorPathWidth = width
-	l.sectorPathClosed = closed
-	l.sectorOriginOff = origin
-	l.sectorLocked = true
-	l.saveSectorAnchorLocked()
-}
+// maybeLockSectorPathLocked is intentionally a no-op.
+// Ribbons are for road display; sector/finish marks place on driven closedLap in the UI.
+// Persisting joined-ribbon centreline kept poisoning paperclip S/F placement.
+func (l *Learner) maybeLockSectorPathLocked() {}
 
 func maxSectionWidth(secs []Section) float64 {
 	w := 0.0
