@@ -36,7 +36,8 @@ export type SectorMark = {
 	/** Sector that starts at this boundary (finish → 0). */
 	sectorIndex: number;
 	frac: number;
-	kind: 'finish' | 'sector';
+	/** finish = lap-count line; start = race grid; sector = Pino split. */
+	kind: 'finish' | 'start' | 'sector';
 	x: number;
 	z: number;
 	heading: number;
@@ -258,11 +259,21 @@ function headingAt(points: SectorPoint[], index: number): number {
 	return Math.atan2(b.x - a.x, b.z - a.z);
 }
 
-/** Nearest arc-length along path to a world point (includes closing segment when closed). */
-export function nearestArcDistance(path: SectorPath, at: { x: number; z: number }): number {
-	let bestD = Infinity;
+/**
+ * Nearest arc-length along path to a world point (includes closing segment when closed).
+ * Optional travel heading prefers matching tangent — avoids paperclip opposite straight.
+ */
+export function nearestArcDistance(
+	path: SectorPath,
+	at: { x: number; z: number },
+	heading?: number,
+): number {
+	let bestScore = Infinity;
 	let bestArc = 0;
 	const pts = path.points;
+	const hasHeading = Number.isFinite(heading);
+	const hx = hasHeading ? Math.sin(heading as number) : 0;
+	const hz = hasHeading ? Math.cos(heading as number) : 0;
 	const segCount = path.closed && pts.length > 2 ? pts.length : pts.length - 1;
 	for (let i = 0; i < segCount; i++) {
 		const a = pts[i];
@@ -277,8 +288,13 @@ export function nearestArcDistance(path: SectorPath, at: { x: number; z: number 
 		const px = a.x + abx * t;
 		const pz = a.z + abz * t;
 		const d = Math.hypot(at.x - px, at.z - pz);
-		if (d < bestD) {
-			bestD = d;
+		let score = d;
+		if (hasHeading) {
+			const dot = (abx / seg) * hx + (abz / seg) * hz;
+			score += dot < 0 ? 45 : (1 - dot) * 10;
+		}
+		if (score < bestScore) {
+			bestScore = score;
 			const base = i < path.distances.length ? path.distances[i] : path.distances.at(-1) ?? 0;
 			bestArc = base + seg * t;
 		}
@@ -340,7 +356,7 @@ export function prepareSectorPath(
 		return path;
 	}
 	let next: SectorPath = { ...path, points: path.points.slice(), distances: path.distances.slice() };
-	const finishArc = nearestArcDistance(next, anchor);
+	const finishArc = nearestArcDistance(next, anchor, anchor.heading);
 
 	if (Number.isFinite(anchor.heading)) {
 		const tan = tangentAtDistance(next, finishArc);
@@ -353,7 +369,7 @@ export function prepareSectorPath(
 
 	next = {
 		...next,
-		originOffset: nearestArcDistance(next, anchor),
+		originOffset: nearestArcDistance(next, anchor, anchor.heading),
 	};
 	return next;
 }
@@ -408,20 +424,28 @@ export function placeAlongPath(
 }
 
 /**
- * Boundary marks: finish at race frac 0 + internal fracs as SECTOR n.
- * Painted via identity (sectorIndex) so later style/confidence can hook index.
+ * Boundary marks: lap finish at frac 0 + internal fracs as SECTOR n.
+ * Race-start (grid) is a separate mark — never labeled as finish.
  */
 export function buildSectorMarks(
 	trackId: string,
 	path: SectorPath,
 	race?: RaceSectorFracs | null,
 	anchor?: FinishAnchor | null,
+	raceStart?: FinishAnchor | null,
 ): SectorMark[] {
 	const prepared = prepareSectorPath(path, anchor);
 	const identities = buildSectorIdentities(trackId, race);
-	if (!identities.length) return [];
+	if (!identities.length && !raceStart) return [];
 	const bounds = boundaryFracsFromRace(race);
 	const marks: SectorMark[] = [];
+	const half = Math.max(ASPHALT_STRIP_MIN * 0.5, prepared.width * 0.5);
+
+	if (raceStart && Number.isFinite(raceStart.x) && Number.isFinite(raceStart.z)) {
+		const placed = placeRaceStartOnPath(prepared, raceStart, half);
+		if (placed) marks.push({ ...placed, trackId, sectorIndex: -1, frac: -1 });
+	}
+
 	const finish = placeAlongPath(prepared, 0);
 	if (finish) {
 		marks.push({
@@ -430,7 +454,7 @@ export function buildSectorMarks(
 			frac: 0,
 			kind: 'finish',
 			...finish,
-			label: 'START / FINISH',
+			label: 'FINISH',
 			color: '#ff6268',
 		});
 	}
@@ -450,4 +474,44 @@ export function buildSectorMarks(
 		});
 	}
 	return marks;
+}
+
+/** Snap race-start grid onto asphalt with heading preference; label separately. */
+function placeRaceStartOnPath(
+	path: SectorPath,
+	start: FinishAnchor,
+	halfWidth: number,
+): SectorMark | null {
+	// Absolute arc along path (do not reuse finish originOffset).
+	const arc = nearestArcDistance(path, start, start.heading);
+	const probe: SectorPath = { ...path, originOffset: 0 };
+	const frac = path.length > 0 ? (((arc / path.length) % 1) + 1) % 1 : 0;
+	const along = placeAlongPath(probe, frac);
+	if (!along || Math.hypot(along.x - start.x, along.z - start.z) > 35) {
+		// Far from asphalt — keep world grid pose.
+		return {
+			trackId: '',
+			sectorIndex: -1,
+			frac: -1,
+			kind: 'start',
+			x: start.x,
+			z: start.z,
+			heading: start.heading ?? 0,
+			halfWidth,
+			label: 'RACE START',
+			color: '#5ec8ff',
+		};
+	}
+	return {
+		trackId: '',
+		sectorIndex: -1,
+		frac: -1,
+		kind: 'start',
+		x: along.x,
+		z: along.z,
+		heading: along.heading,
+		halfWidth: Math.max(halfWidth, along.halfWidth),
+		label: 'RACE START',
+		color: '#5ec8ff',
+	};
 }

@@ -995,9 +995,16 @@ func (l *Learner) maybeLockSectorPathLocked() {
 	if width < 8 {
 		width = 8
 	}
-	origin := nearestArcOnPath(pts, closed, l.sectorFinishX, l.sectorFinishZ)
+	origin := nearestArcOnPathHeading(pts, closed, l.sectorFinishX, l.sectorFinishZ, l.sectorFinishHead, true)
 	if l.sectorLocked {
-		// Upgrade journey lock → asphalt centreline + full strip width when ready.
+		// Upgrade journey lock → asphalt + heading-aware origin (paperclip strand).
+		originShift := math.Abs(origin - l.sectorOriginOff)
+		if l.sectorPathClosed && l.sectorPathWidth > 0 {
+			if originShift > l.sectorPathWidth*0.5 && originShift > 8 {
+				l.sectorOriginOff = origin
+				l.saveSectorAnchorLocked()
+			}
+		}
 		if asphalt && (width > l.sectorPathWidth+0.5 || len(pts) > len(l.sectorPath)+4) {
 			l.sectorPath = pts
 			l.sectorPathWidth = width

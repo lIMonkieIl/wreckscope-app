@@ -199,13 +199,20 @@ func solidPathFromJourneys(closedJ []*Journey, active map[int]*Journey) ([]Ribbo
 }
 
 // nearestArcOnPath returns arc-length of closest point on path to (x,z).
+// When hasHeading, prefer segments whose tangent aligns with travel (paperclip:
+// reject the opposite parallel straight).
 func nearestArcOnPath(pts []RibbonPoint, closed bool, x, z float64) float64 {
+	return nearestArcOnPathHeading(pts, closed, x, z, 0, false)
+}
+
+func nearestArcOnPathHeading(pts []RibbonPoint, closed bool, x, z, heading float64, hasHeading bool) float64 {
 	if len(pts) < 2 {
 		return 0
 	}
-	bestD := math.MaxFloat64
+	bestScore := math.MaxFloat64
 	bestArc := 0.0
 	arc := 0.0
+	hx, hz := math.Sin(heading), math.Cos(heading)
 	segCount := len(pts) - 1
 	if closed && len(pts) > 2 {
 		segCount = len(pts)
@@ -226,8 +233,18 @@ func nearestArcOnPath(pts []RibbonPoint, closed bool, x, z float64) float64 {
 		}
 		px, pz := a.X+abx*t, a.Z+abz*t
 		d := math.Hypot(x-px, z-pz)
-		if d < bestD {
-			bestD = d
+		score := d
+		if hasHeading {
+			tx, tz := abx/seg, abz/seg
+			dot := tx*hx + tz*hz
+			if dot < 0 {
+				score += 45 // opposite strand / anti-parallel
+			} else {
+				score += (1 - dot) * 10
+			}
+		}
+		if score < bestScore {
+			bestScore = score
 			bestArc = arc + seg*t
 		}
 		if i < len(pts)-1 {

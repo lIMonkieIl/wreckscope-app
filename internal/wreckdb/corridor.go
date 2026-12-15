@@ -19,6 +19,9 @@ const (
 	corridorCollapseDist  = 5.2  // tight double-strip only; wider pinches open via X-split
 	corridorGhostAbsorb   = 11.0 // mean-nearest under this → stacked same-asphalt ghost (was 7; dual oval strips)
 	corridorJoinSnap      = 40.0 // lobe↔straight / oval end snaps (was 28; dense-pack gaps)
+	// Paperclip long arms: end-to-end collinear gaps often exceed join snap.
+	corridorCollinearGap = 70.0
+	corridorCollinearCos = 0.90 // same-way end tangents (reject opposite parallel)
 )
 
 type occCell struct {
@@ -68,13 +71,16 @@ func corridorRoad(journeys []*Journey, sessions int) []Section {
 	out = coverSectionsWithSamples(out, samples, sessions)
 	out = alignSectionsToPackMedian(out, samples)
 	out = stitchContinuousCorridors(out, corridorJoinSnap)
+	out = bridgeCollinearArmGaps(out, corridorCollinearGap)
 	out = bridgeOpenSectionJoins(out, corridorJoinSnap)
 	out = fuseMultiWayJunctions(out, corridorJoinSnap*0.55)
 	out = extendEndsAlongNeighbour(out, 4.5)
 	out = stitchContinuousCorridors(out, corridorJoinSnap) // re-merge after snaps
+	out = bridgeCollinearArmGaps(out, corridorCollinearGap)
 	out = absorbParallelGhostSections(out)                 // kill dual parallel oval strips
 	out = closeNearOpenRings(out, corridorJoinSnap)
 	out = explodeSelfCrossingSections(out) // Phase C: open X / bridge bow-tie → lobes
+	out = bridgeCollinearArmGaps(out, corridorCollinearGap)
 	out = absorbParallelGhostSections(out) // again after X-split ghosts
 	out = expandWidthToCoverPack(out, samples, sessions)
 	return out
@@ -1825,6 +1831,153 @@ func openClosedNearJoins(secs []Section, dist float64) []Section {
 		rot = append(rot, pts[:bestIdx]...)
 		out[i].Points = rot
 		out[i].Closed = false
+	}
+	return out
+}
+
+// bridgeCollinearArmGaps merges open fragments that are end-to-end on the same
+// heading (paperclip long straights). Does NOT join opposite parallels.
+func bridgeCollinearArmGaps(secs []Section, maxGap float64) []Section {
+	if len(secs) < 2 || maxGap < 1 {
+		return secs
+	}
+	out := make([]Section, len(secs))
+	for i := range secs {
+		out[i] = secs[i]
+		out[i].Points = append([]RibbonPoint(nil), secs[i].Points...)
+	}
+	changed := true
+	for changed {
+		changed = false
+		for i := 0; i < len(out); i++ {
+			if out[i].Closed || len(out[i].Points) < 2 {
+				continue
+			}
+			for j := i + 1; j < len(out); j++ {
+				if out[j].Closed || len(out[j].Points) < 2 {
+					continue
+				}
+				if elevLayerDistinct(out[i].Points, out[j].Points) {
+					continue
+				}
+				joined, ok := tryCollinearEndJoin(out[i].Points, out[j].Points, maxGap)
+				if !ok {
+					continue
+				}
+				out[i].Points = softSmoothOpen(joined, 1)
+				out[i].Closed = false
+				if out[j].Hits > out[i].Hits {
+					out[i].Hits = out[j].Hits
+				}
+				if out[j].Width > out[i].Width {
+					out[i].Width = out[j].Width
+				}
+				out = append(out[:j], out[j+1:]...)
+				changed = true
+				break
+			}
+			if changed {
+				break
+			}
+		}
+	}
+	return out
+}
+
+func tryCollinearEndJoin(a, b []RibbonPoint, maxGap float64) ([]RibbonPoint, bool) {
+	type cand struct {
+		pts  []RibbonPoint
+		gap  float64
+		cos  float64
+	}
+	var best *cand
+	consider := func(left, right []RibbonPoint) {
+		if len(left) < 2 || len(right) < 2 {
+			return
+		}
+		lt := endTangent(left, false)  // outbound at tail
+		rh := endTangent(right, true)  // inbound at head (direction along right)
+		gap := math.Hypot(left[len(left)-1].X-right[0].X, left[len(left)-1].Z-right[0].Z)
+		if gap > maxGap || gap < 0.5 {
+			return
+		}
+		cos := lt.x*rh.x + lt.z*rh.z
+		if cos < corridorCollinearCos {
+			return
+		}
+		// Lateral offset: reject parallel opposite strand (paperclip other side).
+		midX := (left[len(left)-1].X + right[0].X) * 0.5
+		midZ := (left[len(left)-1].Z + right[0].Z) * 0.5
+		along := (midX-left[len(left)-1].X)*lt.x + (midZ-left[len(left)-1].Z)*lt.z
+		lat := math.Hypot(midX-left[len(left)-1].X-lt.x*along, midZ-left[len(left)-1].Z-lt.z*along)
+		if lat > 5.5 {
+			return
+		}
+		bridged := append(append([]RibbonPoint(nil), left...), bridgePoints(left[len(left)-1], right[0], gap)...)
+		bridged = append(bridged, right...)
+		if best == nil || gap < best.gap || (math.Abs(gap-best.gap) < 1 && cos > best.cos) {
+			best = &cand{pts: bridged, gap: gap, cos: cos}
+		}
+	}
+	// left.tail → right.head (and reverse orientations).
+	consider(a, b)
+	consider(a, reverseRibbonCopy(b))
+	consider(reverseRibbonCopy(a), b)
+	consider(reverseRibbonCopy(a), reverseRibbonCopy(b))
+	consider(b, a)
+	consider(b, reverseRibbonCopy(a))
+	consider(reverseRibbonCopy(b), a)
+	consider(reverseRibbonCopy(b), reverseRibbonCopy(a))
+	if best == nil {
+		return nil, false
+	}
+	return dedupeRibbonJoins(best.pts), true
+}
+
+type xzDir struct{ x, z float64 }
+
+func endTangent(pts []RibbonPoint, atHead bool) xzDir {
+	if len(pts) < 2 {
+		return xzDir{1, 0}
+	}
+	var a, b RibbonPoint
+	if atHead {
+		a, b = pts[0], pts[minInt(3, len(pts)-1)]
+	} else {
+		a, b = pts[maxInt(0, len(pts)-4)], pts[len(pts)-1]
+	}
+	dx, dz := b.X-a.X, b.Z-a.Z
+	n := math.Hypot(dx, dz)
+	if n < 1e-6 {
+		return xzDir{1, 0}
+	}
+	return xzDir{dx / n, dz / n}
+}
+
+func bridgePoints(a, b RibbonPoint, gap float64) []RibbonPoint {
+	n := int(gap / 8)
+	if n < 1 {
+		return nil
+	}
+	if n > 8 {
+		n = 8
+	}
+	out := make([]RibbonPoint, 0, n)
+	for i := 1; i <= n; i++ {
+		t := float64(i) / float64(n+1)
+		out = append(out, RibbonPoint{
+			X: a.X*(1-t) + b.X*t,
+			Y: a.Y*(1-t) + b.Y*t,
+			Z: a.Z*(1-t) + b.Z*t,
+		})
+	}
+	return out
+}
+
+func reverseRibbonCopy(pts []RibbonPoint) []RibbonPoint {
+	out := make([]RibbonPoint, len(pts))
+	for i := range pts {
+		out[len(pts)-1-i] = pts[i]
 	}
 	return out
 }

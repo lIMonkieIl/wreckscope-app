@@ -251,8 +251,11 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 	/** Durable sector boundary marks (ribbon-primary; lapTrace fallback). */
 	let sectorMarks: SectorMark[] = [];
 	let sectorPathKey = '';
-	/** True S/F from lap cross — anchors frac 0 + race orientation. */
+	/** True lap-count / timing line from lap++ — anchors frac 0 (not race grid). */
 	let finishAnchor: FinishAnchor | null = null;
+	/** Race start grid — separate mark from finish. */
+	let raceStartAnchor: FinishAnchor | null = null;
+	let raceStartArmed = false;
 	/**
 	 * After first good finish + path, freeze placement (old closedLap stability).
 	 * Still refresh Pino fracs; do not rebind to every publish reshape.
@@ -284,11 +287,14 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 	}
 	function resetMapHistory() {
 		trackSamples.clear();
-		// Keep learned ribbons + durable sectors across race epoch (LearnStoreID).
+		// Keep learned ribbons + durable finish across race epoch (LearnStoreID).
 		carHeadings.clear();
 		lapState.clear();
 		lapTrace.clear();
 		fallbackLapPath = null;
+		// New race → re-arm race-start grid capture (finish stays).
+		raceStartAnchor = null;
+		raceStartArmed = true;
 		trackBounds = null;
 		roadBuildJob++;
 		mapProjection = null;
@@ -308,6 +314,8 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		sectorMarks = [];
 		sectorPathKey = '';
 		finishAnchor = null;
+		raceStartAnchor = null;
+		raceStartArmed = false;
 		sectorLocked = false;
 		lockedSectorPath = null;
 		lockedFinish = null;
@@ -438,6 +446,9 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 				fracs,
 				lockedSectorPath.width.toFixed(2),
 				lockedSectorPath.points.length,
+				raceStartAnchor
+					? `${raceStartAnchor.x.toFixed(0)}:${raceStartAnchor.z.toFixed(0)}`
+					: '',
 			].join('|');
 			if (!force && key === sectorPathKey) return;
 			sectorPathKey = key;
@@ -450,6 +461,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 				withAsphaltWidth(lockedSectorPath),
 				latest?.race,
 				lockedFinish,
+				raceStartAnchor,
 			);
 			return;
 		}
@@ -481,7 +493,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			sectorMarks = [];
 			return;
 		}
-		sectorMarks = buildSectorMarks(trackId, path, latest?.race, finishAnchor);
+		sectorMarks = buildSectorMarks(trackId, path, latest?.race, finishAnchor, raceStartAnchor);
 		tryLockSectors(path, finishAnchor);
 	}
 	/**
@@ -500,6 +512,45 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		}
 		if (!Number.isFinite(heading)) return;
 		finishAnchor = { x: pos.x, z: pos.z, heading };
+		refreshSectorMarks(true);
+	}
+	/**
+	 * Race-start grid: slow cars clustered at the beginning of a race epoch.
+	 * Separate from lap finish — never labeled START/FINISH.
+	 */
+	function maybeCaptureRaceStart(cars: RecoveryCar[]) {
+		if (raceStartAnchor || !latest?.sessionRacing) return;
+		if (!raceStartArmed && finishAnchor) return;
+		const slow = mapCars(cars).filter(
+			(c) => Number.isFinite(c.x) && Number.isFinite(c.z) && (c.speed ?? 0) < 28,
+		);
+		if (slow.length < 3) return;
+		let sx = 0,
+			sz = 0;
+		for (const c of slow) {
+			sx += c.x;
+			sz += c.z;
+		}
+		sx /= slow.length;
+		sz /= slow.length;
+		// Reject if the "grid" is already spread along the whole track.
+		let spread = 0;
+		for (const c of slow) spread = Math.max(spread, Math.hypot(c.x - sx, c.z - sz));
+		if (spread > 55) return;
+		let heading = 0;
+		let nH = 0;
+		for (const c of slow) {
+			const deg = carHeadings.get(c.slot);
+			if (!Number.isFinite(deg)) continue;
+			heading += ((deg as number) * Math.PI) / 180;
+			nH++;
+		}
+		raceStartAnchor = {
+			x: sx,
+			z: sz,
+			heading: nH > 0 ? heading / nH : undefined,
+		};
+		raceStartArmed = false;
 		refreshSectorMarks(true);
 	}
 	/** Bottom → top: road/bake under trails under features under car markers/labels. */
@@ -679,6 +730,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		setTimeout(runFill, 0);
 	}
 	function updateTrackLearning(c: RecoveryCar) {
+		if (!raceStartArmed && latest?.sessionRacing && !raceStartAnchor) raceStartArmed = true;
 		if (!Number.isFinite(c.x) || !Number.isFinite(c.z) || !Number.isFinite(c.lap) || c.lap < 1)
 			return;
 		const old = lapState.get(c.slot);
@@ -759,6 +811,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			}
 			updateTrackLearning(c);
 		}
+		maybeCaptureRaceStart(cars);
 		const all = [...trackSamples.values()].flat();
 		if (!all.length) return;
 		const hasAlert = cars.some((c) => c.state === 'alert');
