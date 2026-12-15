@@ -22,6 +22,9 @@ const (
 	// Paperclip long arms: end-to-end collinear gaps often exceed join snap.
 	corridorCollinearGap = 70.0
 	corridorCollinearCos = 0.90 // same-way end tangents (reject opposite parallel)
+	// Driven samples farther than this from every section → orphan run (Bonebreaker lobe).
+	corridorOrphanDist = 12.0
+	corridorOrphanMinLen = 35.0 // metres of uncovered journey before we force cover
 )
 
 type occCell struct {
@@ -82,6 +85,10 @@ func corridorRoad(journeys []*Journey, sessions int) []Section {
 	out = explodeSelfCrossingSections(out) // Phase C: open X / bridge bow-tie → lobes
 	out = bridgeCollinearArmGaps(out, corridorCollinearGap)
 	out = absorbParallelGhostSections(out) // again after X-split ghosts
+	// Bonebreaker top-right / novel lobes: force cover where cars drove but spine missed.
+	out = bridgeOrphanDrivenRuns(out, usable, sessions)
+	out = bridgeCollinearArmGaps(out, corridorCollinearGap)
+	out = stitchContinuousCorridors(out, corridorJoinSnap)
 	out = expandWidthToCoverPack(out, samples, sessions)
 	return out
 }
@@ -654,7 +661,54 @@ func packCoveringSpine(journeys []*Journey, comp []cellKey, pack []RibbonPoint) 
 		}
 		spine = concatenateNearPolylines(spine, spines[best], corridorJoinSnap)
 	}
+	// Leftover outside pack: order by nearest-neighbour along journeys and append.
+	outside := packOutsideSpine(spine, pack, 10)
+	if len(outside) >= 8 {
+		extra := journeyPathCoveringPack(journeys, outside, 12)
+		if len(extra) >= graphMinSection {
+			spine = concatenateNearPolylines(spine, extra, corridorJoinSnap*1.6)
+		}
+	}
 	return spine
+}
+
+// journeyPathCoveringPack: densest journey subsequence that hits orphan pack cells.
+func journeyPathCoveringPack(journeys []*Journey, pack []RibbonPoint, hitDist float64) []RibbonPoint {
+	if len(pack) < 4 || len(journeys) == 0 {
+		return nil
+	}
+	bestHit := 0
+	var best []RibbonPoint
+	for _, j := range journeys {
+		pts := journeyRibbonDense(j)
+		if len(pts) < graphMinSection {
+			continue
+		}
+		// Keep points near orphan pack; drop long covered gaps mid-run by taking densest window.
+		var kept []RibbonPoint
+		for _, p := range pts {
+			if nearestPriorDist(pack, p.X, p.Z) <= hitDist {
+				kept = append(kept, p)
+			}
+		}
+		if len(kept) < graphMinSection {
+			continue
+		}
+		hit := 0
+		for _, p := range pack {
+			if nearestPriorDist(kept, p.X, p.Z) <= hitDist {
+				hit++
+			}
+		}
+		if hit > bestHit {
+			bestHit = hit
+			best = kept
+		}
+	}
+	if bestHit < 4 || len(best) < graphMinSection {
+		return nil
+	}
+	return softSmoothOpen(decimateRibbon(best, 1.2), 1)
 }
 
 func packOutsideSpine(spine, pack []RibbonPoint, dist float64) []RibbonPoint {
@@ -2077,9 +2131,110 @@ func clampCorridorWidth(w float64) float64 {
 	return w
 }
 
-// ensureDrivenCover: after blend/prior, restore dense-core width under owned pack.
+// ensureDrivenCover: after blend/prior, restore dense-core width under owned pack
+// and force-cover orphan driven runs (Bonebreaker top-right class).
 func ensureDrivenCover(secs []Section, journeys []*Journey) []Section {
-	return coverSectionsWithSamples(secs, samplesFromJourneys(journeys), 1)
+	secs = coverSectionsWithSamples(secs, samplesFromJourneys(journeys), 1)
+	secs = bridgeOrphanDrivenRuns(secs, journeys, 1)
+	secs = bridgeCollinearArmGaps(secs, corridorCollinearGap)
+	return secs
+}
+
+// bridgeOrphanDrivenRuns finds contiguous journey stretches that sit outside every
+// section and either stitches them onto nearest ends or emits a new open section.
+func bridgeOrphanDrivenRuns(secs []Section, journeys []*Journey, sessions int) []Section {
+	usable := filterUsableJourneys(journeys)
+	if len(usable) == 0 {
+		return secs
+	}
+	out := make([]Section, len(secs))
+	copy(out, secs)
+	added := 0
+	for _, j := range usable {
+		pts := journeyRibbonDense(j)
+		if len(pts) < graphMinSection {
+			continue
+		}
+		for _, run := range orphanDrivenRuns(out, pts, corridorOrphanDist) {
+			if polylineLength(run) < corridorOrphanMinLen || len(run) < graphMinSection {
+				continue
+			}
+			run = softSmoothOpen(decimateRibbon(run, 1.2), 1)
+			if len(run) < graphMinSection {
+				continue
+			}
+			// Prefer stitching onto an existing open end (same lobe continuity).
+			stitched := false
+			for i := range out {
+				if out[i].Closed || len(out[i].Points) < 2 {
+					continue
+				}
+				if elevLayerDistinct(out[i].Points, run) {
+					continue
+				}
+				joined, ok := tryCollinearEndJoin(out[i].Points, run, corridorCollinearGap)
+				if !ok {
+					// Wider snap for novel lobe ↔ main body.
+					joined, ok = tryCollinearEndJoin(out[i].Points, run, corridorJoinSnap*1.8)
+				}
+				if !ok {
+					cont := concatenateNearPolylines(out[i].Points, run, corridorJoinSnap*1.8)
+					if len(cont) > len(out[i].Points)+graphMinSection/2 {
+						out[i].Points = softSmoothOpen(cont, 1)
+						stitched = true
+						break
+					}
+					continue
+				}
+				out[i].Points = softSmoothOpen(joined, 1)
+				stitched = true
+				break
+			}
+			if stitched {
+				added++
+				continue
+			}
+			w := coverEnvelopeWidth(run, run, 8, sessions)
+			if w < corridorMinWidth+1 {
+				w = 8
+			}
+			out = append(out, Section{
+				Points: run,
+				Closed: false,
+				Width:  w,
+				Hits:   maxInt(4, len(run)/4),
+			})
+			added++
+		}
+	}
+	if added == 0 {
+		return secs
+	}
+	return out
+}
+
+// orphanDrivenRuns: maximal contiguous subsequences whose points are far from every section.
+func orphanDrivenRuns(secs []Section, pts []RibbonPoint, orphanDist float64) [][]RibbonPoint {
+	if len(pts) < 2 {
+		return nil
+	}
+	var runs [][]RibbonPoint
+	var cur []RibbonPoint
+	flush := func() {
+		if len(cur) >= graphMinSection {
+			runs = append(runs, cur)
+		}
+		cur = nil
+	}
+	for _, p := range pts {
+		if nearestSectionDist(secs, p.X, p.Z) > orphanDist {
+			cur = append(cur, p)
+		} else {
+			flush()
+		}
+	}
+	flush()
+	return runs
 }
 
 func maxInt(a, b int) int {

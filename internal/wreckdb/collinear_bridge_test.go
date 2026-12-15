@@ -33,6 +33,41 @@ func TestBridgeCollinearArmGaps(t *testing.T) {
 	}
 }
 
+func TestBridgeOrphanDrivenRunsFillsMissingArc(t *testing.T) {
+	// Main section covers left/bottom of a loop; journey also drove the far-right arc.
+	main := Section{
+		Points: []RibbonPoint{
+			{X: 0, Z: 0}, {X: 40, Z: 0}, {X: 80, Z: 0},
+			{X: 80, Z: 40}, {X: 40, Z: 40}, {X: 0, Z: 40}, {X: 0, Z: 0},
+		},
+		Width: 10, Hits: 12, Closed: true,
+	}
+	// Orphan run: top-right lobe far from the box (x=140..180, z=60..100).
+	var samples []JourneySample
+	for i := 0; i <= 20; i++ {
+		t := float64(i) / 20
+		samples = append(samples, JourneySample{
+			X: 140 + 40*t, Z: 60 + 40*math.Sin(t*math.Pi), Speed: 40, OnTrack: true,
+		})
+	}
+	// Also include samples on the main box so the journey is "usable".
+	for i := 0; i <= 10; i++ {
+		samples = append(samples, JourneySample{
+			X: float64(i) * 8, Z: 0, Speed: 40, OnTrack: true,
+		})
+	}
+	j := &Journey{ID: 1, Slot: 1, Samples: samples}
+	out := bridgeOrphanDrivenRuns([]Section{main}, []*Journey{j}, 3)
+	if drivenCoverFraction(out, samplesFromJourneys([]*Journey{j})) <=
+		drivenCoverFraction([]Section{main}, samplesFromJourneys([]*Journey{j}))+0.02 {
+		t.Fatalf("orphan run should raise driven cover: sections=%d", len(out))
+	}
+	far := RibbonPoint{X: 160, Z: 80}
+	if nearestSectionDist(out, far.X, far.Z) > 14 {
+		t.Fatalf("top-right orphan still uncovered dist=%.1f sections=%d", nearestSectionDist(out, far.X, far.Z), len(out))
+	}
+}
+
 func TestNearestArcPrefersTravelHeading(t *testing.T) {
 	// Paperclip-ish: left going +Z, right going -Z.
 	pts := []RibbonPoint{

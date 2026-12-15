@@ -1,5 +1,6 @@
 <script lang="ts">
   import { displaySpeed } from "./speed";
+  import { completedLaps } from "./laps";
   import type { RecoveryCar, SpeedUnit } from "./telemetry";
   let {
     car,
@@ -54,8 +55,8 @@
     </span>
     <span>{title} · {duration}s active</span>
     <span class="incident-meta text-surface-700-300">
-      {car.place ? "P" + car.place : "Car #" + (car.slot + 1)}{car.lap
-        ? " · Lap " + car.lap
+      {car.place ? "P" + car.place : "Car #" + (car.slot + 1)}{completedLaps(car.lap) > 0
+        ? " · Lap " + completedLaps(car.lap)
         : ""} ·
       {displaySpeed(car.speed, speedUnit)}
       {speedUnit} · {car.health}% health

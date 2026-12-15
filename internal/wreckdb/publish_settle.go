@@ -205,6 +205,41 @@ func nearestDistToPolyline(pts []RibbonPoint, x, z float64) float64 {
 	return best
 }
 
+// drivenCoverFraction: share of journey samples sitting under section asphalt.
+func drivenCoverFraction(secs []Section, samples []RibbonPoint) float64 {
+	if len(secs) == 0 || len(samples) == 0 {
+		return 0
+	}
+	hit := 0
+	for _, p := range samples {
+		if nearestSectionDist(secs, p.X, p.Z) <= 1.5 {
+			hit++
+		}
+	}
+	return float64(hit) / float64(len(samples))
+}
+
+// drivenCoverClearlyBetter: next fills meaningful orphan driven asphalt without
+// opening holes in last-good (Bonebreaker top-right / novel lobe class).
+func drivenCoverClearlyBetter(prev, next []Section, samples []RibbonPoint) bool {
+	if len(samples) < 24 || len(next) == 0 {
+		return false
+	}
+	if opensCoverageHoles(prev, next) {
+		return false
+	}
+	cp := drivenCoverFraction(prev, samples)
+	cn := drivenCoverFraction(next, samples)
+	if cn < cp+0.05 {
+		return false
+	}
+	// Don't accept a cover gain that shatters continuity badly.
+	if continuityRank(next) < continuityRank(prev)-0.12 {
+		return false
+	}
+	return true
+}
+
 // publishClearlyBetter: promote better ASAP; hold only against worse.
 // Hard rule: never promote a more-gapped / holey map over a continuous last-good.
 func publishClearlyBetter(prev, next []Section, sessions int) bool {

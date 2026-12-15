@@ -55,6 +55,9 @@ export type RaceSectorFracs = {
 /** Modest tick half-width (world m) — short mark, not dual-arm asphalt span. */
 export const CLOSED_LAP_TICK_HALF = 6.5;
 
+/** Merge RACE START into FINISH when grid sits on/near the timing line. */
+export const START_FINISH_MERGE_M = 30;
+
 /** Finish 0/1 + sorted unique Pino fracs in (0,1). */
 export function boundaryFracsFromRace(race?: RaceSectorFracs | null): number[] {
 	if (!race) return [0];
@@ -162,40 +165,37 @@ export function markersAlongLap(
 	});
 }
 
+export function startFinishClose(
+	a?: FinishAnchor | null,
+	b?: FinishAnchor | null,
+	maxDist = START_FINISH_MERGE_M,
+): boolean {
+	if (!a || !b) return false;
+	if (!Number.isFinite(a.x) || !Number.isFinite(a.z) || !Number.isFinite(b.x) || !Number.isFinite(b.z))
+		return false;
+	return Math.hypot(a.x - b.x, a.z - b.z) <= maxDist;
+}
+
 /**
- * Boundary marks on closedLap only.
- * Finish + race-start stay at captured world poses (not projected onto ribbons).
- * Sector fracs walk the driven lap from its start.
+ * Boundary marks on closedLap.
+ * path may be null for RACE START-only (before first closed lap).
+ * Finish + race-start world poses; merge to START/FINISH when within ~30m.
  */
 export function buildSectorMarks(
 	trackId: string,
-	path: SectorPath,
+	path: SectorPath | null,
 	race?: RaceSectorFracs | null,
 	finish?: FinishAnchor | null,
 	raceStart?: FinishAnchor | null,
 ): SectorMark[] {
 	if (!trackId) return [];
-	const identities = buildSectorIdentities(trackId, race);
-	const bounds = boundaryFracsFromRace(race);
+	const identities = path ? buildSectorIdentities(trackId, race) : [];
+	const bounds = path ? boundaryFracsFromRace(race) : [0];
 	const marks: SectorMark[] = [];
 	const half = CLOSED_LAP_TICK_HALF;
+	const merge = startFinishClose(raceStart, finish);
 
-	if (raceStart && Number.isFinite(raceStart.x) && Number.isFinite(raceStart.z)) {
-		marks.push({
-			trackId,
-			sectorIndex: -1,
-			frac: -1,
-			kind: 'start',
-			x: raceStart.x,
-			z: raceStart.z,
-			heading: Number.isFinite(raceStart.heading) ? (raceStart.heading as number) : 0,
-			halfWidth: half,
-			label: 'RACE START',
-			color: '#5ec8ff',
-		});
-	}
-
-	if (finish && Number.isFinite(finish.x) && Number.isFinite(finish.z)) {
+	if (merge && finish && Number.isFinite(finish.x) && Number.isFinite(finish.z)) {
 		marks.push({
 			trackId,
 			sectorIndex: 0,
@@ -205,26 +205,62 @@ export function buildSectorMarks(
 			z: finish.z,
 			heading: Number.isFinite(finish.heading)
 				? (finish.heading as number)
-				: trackHeading(path.points, path.points.length - 1),
+				: path
+					? trackHeading(path.points, path.points.length - 1)
+					: 0,
 			halfWidth: half,
-			label: 'FINISH',
+			label: 'START / FINISH',
 			color: '#ff6268',
 		});
-	} else if (path.points.length) {
-		// No separate finish pose — place frac 0 on closedLap (start of driven lap).
-		const placed = markersAlongLap(path, [0])[0];
-		if (placed) {
+	} else {
+		if (raceStart && Number.isFinite(raceStart.x) && Number.isFinite(raceStart.z)) {
+			marks.push({
+				trackId,
+				sectorIndex: -1,
+				frac: -1,
+				kind: 'start',
+				x: raceStart.x,
+				z: raceStart.z,
+				heading: Number.isFinite(raceStart.heading) ? (raceStart.heading as number) : 0,
+				halfWidth: half,
+				label: 'RACE START',
+				color: '#5ec8ff',
+			});
+		}
+		if (finish && Number.isFinite(finish.x) && Number.isFinite(finish.z)) {
 			marks.push({
 				trackId,
 				sectorIndex: 0,
 				frac: 0,
 				kind: 'finish',
-				...placed,
+				x: finish.x,
+				z: finish.z,
+				heading: Number.isFinite(finish.heading)
+					? (finish.heading as number)
+					: path
+						? trackHeading(path.points, path.points.length - 1)
+						: 0,
+				halfWidth: half,
 				label: 'FINISH',
 				color: '#ff6268',
 			});
+		} else if (path && path.points.length) {
+			const placed = markersAlongLap(path, [0])[0];
+			if (placed) {
+				marks.push({
+					trackId,
+					sectorIndex: 0,
+					frac: 0,
+					kind: 'finish',
+					...placed,
+					label: 'FINISH',
+					color: '#ff6268',
+				});
+			}
 		}
 	}
+
+	if (!path) return marks;
 
 	const sectorFracs = bounds.filter((f) => f > 0 && f < 1);
 	const placed = markersAlongLap(path, sectorFracs);

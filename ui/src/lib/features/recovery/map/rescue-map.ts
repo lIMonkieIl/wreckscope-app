@@ -359,8 +359,15 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		].join('|');
 		if (!force && key === sectorPathKey) return;
 		sectorPathKey = key;
-		if (!trackId || !closedLap || !finishAnchor) {
+		if (!trackId) {
 			sectorMarks = [];
+			return;
+		}
+		// START can paint before closedLap; finish/sectors need the driven lap.
+		if (!closedLap || !finishAnchor) {
+			sectorMarks = raceStartAnchor
+				? buildSectorMarks(trackId, null, latest?.race, null, raceStartAnchor)
+				: [];
 			return;
 		}
 		sectorMarks = buildSectorMarks(
@@ -409,13 +416,18 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 	}
 	/**
 	 * Race start = front-row grid (place 1–2), nearly stopped at race green.
-	 * Separate from lap finish — never labeled START/FINISH.
+	 * Hide as soon as the lead completes the first lap (Pino lap 1→2).
 	 */
 	function maybeCaptureRaceStart(cars: RecoveryCar[]) {
 		if (raceStartAnchor || !latest?.sessionRacing || !raceStartArmed) return;
 		const live = mapCars(cars).filter(
 			(c) => Number.isFinite(c.x) && Number.isFinite(c.z) && Number.isFinite(c.place),
 		);
+		// Already past first lap — never show START late.
+		if (live.some((c) => (c.lap ?? 0) >= 2)) {
+			raceStartArmed = false;
+			return;
+		}
 		// Front row: race places 1 and 2 (or sole P1).
 		const front = live
 			.filter((c) => c.place >= 1 && c.place <= 2)
@@ -450,6 +462,19 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		};
 		raceStartArmed = false;
 		refreshSectorMarks(true);
+	}
+	/** Clear RACE START once lead (or field) completes first lap — must hide. */
+	function maybeClearRaceStart(cars: RecoveryCar[]) {
+		if (!raceStartAnchor) return;
+		const live = mapCars(cars).filter((c) => Number.isFinite(c.lap));
+		if (!live.length) return;
+		const lead = live.find((c) => c.place === 1);
+		// Pino lap≥2 ⇒ completed ≥1 (first lap done).
+		if ((lead && lead.lap >= 2) || live.some((c) => c.lap >= 2)) {
+			raceStartAnchor = null;
+			raceStartArmed = false;
+			refreshSectorMarks(true);
+		}
 	}
 	/** Bottom → top: road/bake under trails under features under car markers/labels. */
 	function ensureMapPaintOrder() {
@@ -692,6 +717,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			updateTrackLearning(c);
 		}
 		maybeCaptureRaceStart(cars);
+		maybeClearRaceStart(cars);
 		const all = [...trackSamples.values()].flat();
 		if (!all.length) return;
 		const hasAlert = cars.some((c) => c.state === 'alert');

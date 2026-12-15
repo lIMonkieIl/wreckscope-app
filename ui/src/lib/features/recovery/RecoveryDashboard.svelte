@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import {
 		fetchDataDirBytes,
+		openDataDir,
 		getPhoneAccess,
 		saveDetectionSettings,
 		setLanEnabled,
@@ -56,6 +57,7 @@
 	import DashboardAside from './DashboardAside.svelte';
 	import RaceViewPanels from './RaceViewPanels.svelte';
 	import { clock } from './timingDisplay';
+	import { fieldCompletedLaps } from './laps';
 	import type {
 		DashboardView,
 		DetectionSettings,
@@ -359,7 +361,8 @@
 			notice = error instanceof Error ? error.message : String(error);
 		}
 	}
-	let currentLap = $derived(standings.reduce((lap, car) => Math.max(lap, car.lap), 0));
+	/** Completed laps (0 on grid) — not Pino’s 1-based racing lap index. */
+	let currentLap = $derived(fieldCompletedLaps(standings));
 	let fastestDriver = $derived(
 		standings.reduce<Standing | undefined>(
 			(best, car) =>
@@ -1351,6 +1354,7 @@
 			onResetDashboard={resetDashboardSettings}
 			onResetDetection={resetDetectionSettings}
 			onToggleDemo={(enabled) => void toggleDemo(enabled)}
+			onOpenDataDir={() => void openDataDir()}
 			{dataDirBytes}
 			bind:configSectionEl
 		/>

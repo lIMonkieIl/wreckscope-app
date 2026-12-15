@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { displaySpeed } from './speed';
 	import { clock, gap } from './timingDisplay';
+	import { completedLaps } from './laps';
 	import type { RecoveryCar, SpeedUnit, Standing } from './telemetry';
 
 	let {
@@ -104,7 +105,7 @@
 							>{car.trackStatus == null ? '—' : (trackStatuses[car.trackStatus] ?? 'Unknown')}</td
 						>
 						<td
-							><strong>{car.lap}</strong>{#if raceLaps}
+							><strong>{completedLaps(car.lap)}</strong>{#if raceLaps}
 								<span class="timing-muted">/ {raceLaps}</span>{/if}</td
 						>
 						<td

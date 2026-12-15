@@ -16,7 +16,7 @@ import (
 
 const (
 	fileName = "wreckscope.db"
-	schemaV  = "8" // closedLap sector paint; stop ribbon sector locks (wipe recommended)
+	schemaV  = "9" // completed-lap HUD + orphan driven cover (wipe recommended for Bonebreaker hold)
 )
 
 // Cell is one learned footprint cell (world units / CellSize).

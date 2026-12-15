@@ -290,10 +290,14 @@ func (l *Learner) applyBuiltSectionsLocked(built []Section) bool {
 		return false
 	}
 	if len(baseline) > 0 && !publishClearlyBetter(baseline, built, l.sessionCount) {
-		// Hold last-good display; keep learning on the candidate.
-		l.sections = built
-		l.maybeLockSectorPathLocked()
-		return false
+		// Still promote when the candidate covers more driven asphalt (orphan lobe fill).
+		samples := samplesFromJourneys(l.collectJourneysLocked())
+		if !drivenCoverClearlyBetter(baseline, built, samples) {
+			// Hold last-good display; keep learning on the candidate.
+			l.sections = built
+			l.maybeLockSectorPathLocked()
+			return false
+		}
 	}
 	return l.promoteDisplayLocked(built)
 }
