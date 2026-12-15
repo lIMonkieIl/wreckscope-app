@@ -96,6 +96,8 @@ binaryname
 bootstrapper
 buildvcs
 bunx
+Chaikin
+Consolas
 DARG
 dbus
 DEVSERVER
@@ -114,6 +116,7 @@ ifndef
 LANHTTP
 LASTEXITCODE
 ldflags
+lerp
 makensis
 minmax
 msix
@@ -124,6 +127,7 @@ NSIS
 oklab
 oklch
 overscroll
+paintable
 pipefail
 pnpm
 PRODUCTVERSION
