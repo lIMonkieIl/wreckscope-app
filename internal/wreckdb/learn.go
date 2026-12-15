@@ -441,7 +441,8 @@ func (l *Learner) SetTrack(trackID, trackName string) {
 	l.display = nil
 	l.journeys = nil
 	l.active = map[int]*Journey{}
-	l.sessionCount = 1
+	// 0 = never raced this store yet. First NoteRaceEpoch arm → 1 (not 1+bump=2).
+	l.sessionCount = 0
 	l.lastRaceEpoch = 0
 	l.epochArmed = false
 	l.ackedRevision = 0
@@ -502,7 +503,8 @@ func (l *Learner) SetTrack(trackID, trackName string) {
 	l.revision++
 }
 
-// NoteRaceEpoch bumps progressive session_count once per race epoch.
+// NoteRaceEpoch counts progressive sessions from race epochs.
+// First observation arms and sets session 1; later epoch changes bump once each.
 func (l *Learner) NoteRaceEpoch(epoch uint64) {
 	if l == nil || l.trackID == "" || epoch == 0 {
 		return
@@ -512,6 +514,9 @@ func (l *Learner) NoteRaceEpoch(epoch uint64) {
 	if !l.epochArmed {
 		l.lastRaceEpoch = epoch
 		l.epochArmed = true
+		if l.sessionCount < 1 {
+			l.sessionCount = 1
+		}
 		return
 	}
 	if epoch == l.lastRaceEpoch {

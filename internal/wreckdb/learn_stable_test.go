@@ -71,6 +71,7 @@ func TestNoteRaceEpochMarksDirtyWithoutHoldingComputeWhenWorkerOn(t *testing.T) 
 	l.ribbons = sectionsToRibbons(l.sections)
 	l.epochArmed = true
 	l.lastRaceEpoch = 1
+	l.sessionCount = 1 // already counted first race
 	// Pretend production worker owns rebuilds.
 	l.workerStarted.Store(true)
 	beforeRev := l.revision
@@ -81,8 +82,8 @@ func TestNoteRaceEpochMarksDirtyWithoutHoldingComputeWhenWorkerOn(t *testing.T) 
 	if l.revision != beforeRev {
 		t.Fatal("epoch must not push decayed ribbons onto display")
 	}
-	if l.sessionCount < 2 {
-		t.Fatalf("sessionCount want >=2 got %d", l.sessionCount)
+	if l.sessionCount != 2 {
+		t.Fatalf("second epoch want sessionCount 2, got %d", l.sessionCount)
 	}
 }
 

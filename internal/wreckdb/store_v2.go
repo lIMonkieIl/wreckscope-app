@@ -26,8 +26,8 @@ func (d *DB) ReplaceTrackLearn(trackID, trackName string, sections []SectionReco
 	defer tx.Rollback()
 
 	now := time.Now().UTC().Format(time.RFC3339)
-	if sessionCount < 1 {
-		sessionCount = 1
+	if sessionCount < 0 {
+		sessionCount = 0
 	}
 	if _, err := tx.Exec(
 		`INSERT INTO tracks(id, name, updated_at, cell_count, session_count) VALUES(?, ?, ?, 0, ?)

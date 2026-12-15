@@ -7,6 +7,27 @@ import (
 	"time"
 )
 
+func TestNewTrackSessionCountStartsAtOneNotTwo(t *testing.T) {
+	learn := NewLearner(nil)
+	learn.SetTrack("fresh", "Never Raced")
+	if learn.sessionCount != 0 {
+		t.Fatalf("remint want sessionCount 0, got %d", learn.sessionCount)
+	}
+	learn.NoteRaceEpoch(10)
+	if learn.sessionCount != 1 {
+		t.Fatalf("first epoch arm want sessionCount 1, got %d", learn.sessionCount)
+	}
+	// Same epoch must not bump (no false session 2 on brand-new track).
+	learn.NoteRaceEpoch(10)
+	if learn.sessionCount != 1 {
+		t.Fatalf("same epoch re-note want 1, got %d", learn.sessionCount)
+	}
+	learn.NoteRaceEpoch(11)
+	if learn.sessionCount != 2 {
+		t.Fatalf("second race epoch want 2, got %d", learn.sessionCount)
+	}
+}
+
 func TestProgressiveSessionCountAndReload(t *testing.T) {
 	dir := t.TempDir()
 	PathOverride = filepath.Join(dir, "wreckscope.db")

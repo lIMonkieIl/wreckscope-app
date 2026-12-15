@@ -190,7 +190,10 @@ func (a *App) enrichTrackLearn(snap *racefeed.Snapshot) {
 		}
 	}
 	a.trackLearn.SetTrack(trackID, trackName)
-	a.trackLearn.NoteRaceEpoch(snap.RaceEpoch)
+	// Only count sessions while racing — lobby/enrich epoch churn must not bump.
+	if snap.SessionRacing {
+		a.trackLearn.NoteRaceEpoch(snap.RaceEpoch)
+	}
 
 	info := a.trackLearn.Snapshot()
 	tl := &racefeed.TrackLearn{
