@@ -2,6 +2,9 @@ package settings
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -69,6 +72,45 @@ func TestDefaultTrailAndTrackColour(t *testing.T) {
 	legacy := Normalize(Settings{}, Default())
 	if legacy.TrailOpacityPct != 70 || legacy.TrailLengthM != 500 || legacy.TrackColour != "#9aa8b0e0" {
 		t.Fatalf("Normalize empty = trail %d/%d colour %q", legacy.TrailOpacityPct, legacy.TrailLengthM, legacy.TrackColour)
+	}
+}
+
+func TestMapDriverUpSaveLoadRoundTrip(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+
+	on := Default()
+	on.MapDriverUp = true
+	if err := Save(path, on); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"mapDriverUp": true`) {
+		t.Fatalf("disk missing mapDriverUp true: %s", raw)
+	}
+	loaded, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !loaded.MapDriverUp {
+		t.Fatal("Load dropped MapDriverUp")
+	}
+
+	off := loaded
+	off.MapDriverUp = false
+	if err := Save(path, off); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.MapDriverUp {
+		t.Fatal("north-up should load as MapDriverUp false")
 	}
 }
 

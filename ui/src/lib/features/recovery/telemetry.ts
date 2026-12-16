@@ -36,6 +36,8 @@ export interface DetectionSettings {
 	hideWreckedCars?: boolean;
 	/** True = hide finished (STATUS_FINISH_SUCCESS) markers. Omitted/false = show. */
 	hideFinishedRacers?: boolean;
+	/** True = driver-up map orientation. Omitted/false = north-up (default). */
+	mapDriverUp?: boolean;
 	/** Trail stroke opacity 1–100 (nested under Show trails). */
 	trailOpacityPct?: number;
 	/** Metres of trail retained per car (nested under Show trails). */

@@ -142,6 +142,37 @@ func TestSaveAppearancePersistsAndMerges(t *testing.T) {
 	}
 }
 
+func TestSaveSettingsPersistsMapDriverUp(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	settings.PathOverride = path
+	t.Cleanup(func() { settings.PathOverride = "" })
+
+	application := New(embed.FS{})
+	saved, err := application.SaveSettings(settings.Settings{
+		SpeedUnit:   "km/h",
+		Theme:       "wreckscope",
+		Mode:        "system",
+		MapDriverUp: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !saved.MapDriverUp {
+		t.Fatal("SaveSettings dropped MapDriverUp")
+	}
+	loaded, err := settings.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !loaded.MapDriverUp {
+		t.Fatal("disk missing MapDriverUp after SaveSettings")
+	}
+	if application.GetSettings().MapDriverUp != true {
+		t.Fatal("engine missing MapDriverUp after SaveSettings")
+	}
+}
+
 func TestLoadSettingsOnStartup(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")

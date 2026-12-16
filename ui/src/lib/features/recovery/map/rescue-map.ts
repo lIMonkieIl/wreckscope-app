@@ -207,7 +207,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		return n;
 	}
 	let elevated = false;
-	let driverUp = true;
+	let driverUp = false; // north-up default; settings.mapDriverUp may override
 	let cameraAngle = 0;
 	let driverCentered = true;
 	let headingAt = 0;

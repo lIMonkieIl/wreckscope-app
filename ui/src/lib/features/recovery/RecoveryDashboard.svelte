@@ -81,6 +81,7 @@
 		hideTrails: false,
 		hideWreckedCars: false,
 		hideFinishedRacers: false,
+		mapDriverUp: false,
 		trailOpacityPct: 70,
 		trailLengthM: 500,
 		trackColour: '#9aa8b0e0',
@@ -207,6 +208,7 @@
 			hideTrails: !!settings.hideTrails,
 			hideWreckedCars: !!settings.hideWreckedCars,
 			hideFinishedRacers: !!settings.hideFinishedRacers,
+			mapDriverUp: !!settings.mapDriverUp,
 			trailOpacityPct: normalizeTrailOpacityPct(settings.trailOpacityPct, defaults.trailOpacityPct),
 			trailLengthM: normalizeTrailLengthM(settings.trailLengthM, defaults.trailLengthM),
 		};
@@ -272,6 +274,7 @@
 			Boolean(a.hideTrails) === Boolean(b.hideTrails) &&
 			Boolean(a.hideWreckedCars) === Boolean(b.hideWreckedCars) &&
 			Boolean(a.hideFinishedRacers) === Boolean(b.hideFinishedRacers) &&
+			Boolean(a.mapDriverUp) === Boolean(b.mapDriverUp) &&
 			normalizeTrailOpacityPct(a.trailOpacityPct) === normalizeTrailOpacityPct(b.trailOpacityPct) &&
 			normalizeTrailLengthM(a.trailLengthM) === normalizeTrailLengthM(b.trailLengthM) &&
 			(a.trackColour || '') === (b.trackColour || '') &&
@@ -325,7 +328,7 @@
 		cars: [],
 		settings: defaults,
 	});
-	let driverUpMap = $state(true);
+	let driverUpMap = $state(false); // north-up default; synced from settings.mapDriverUp
 	let elevatedMap = $state(false);
 	let dismissed = $state(new Set<string>());
 	let mapRoot: HTMLDivElement;
@@ -758,6 +761,11 @@
 		if (previousMode !== feedMode || next.raceEpoch !== previousEpoch) {
 			followedSlot = null;
 		}
+		const nextDriverUp = !!settings.mapDriverUp;
+		if (nextDriverUp !== driverUpMap) {
+			driverUpMap = nextDriverUp;
+			map?.setDriverUp(nextDriverUp);
+		}
 		map?.update({ ...next, mode: feedMode, settings }, dismissed, speedUnit);
 		const ids = new Set(
 			incidents.filter((c) => c.state === 'alert').map((c) => c.incidentId || c.slot),
@@ -798,6 +806,8 @@
 		syncColorScheme();
 		colorScheme.addEventListener('change', syncColorScheme);
 		map = mountRescueMap(mapRoot, () => (followedSlot = null));
+		driverUpMap = !!liveSettings.mapDriverUp;
+		map.setDriverUp(driverUpMap);
 		const unsubscribe = subscribeTelemetry(
 			receive,
 			() => {
@@ -1043,6 +1053,7 @@
 			Boolean(liveSettings.hideTrails) !== Boolean(defaults.hideTrails) ||
 			Boolean(liveSettings.hideWreckedCars) !== Boolean(defaults.hideWreckedCars) ||
 			Boolean(liveSettings.hideFinishedRacers) !== Boolean(defaults.hideFinishedRacers) ||
+			Boolean(liveSettings.mapDriverUp) !== Boolean(defaults.mapDriverUp) ||
 			normalizeTrailOpacityPct(liveSettings.trailOpacityPct) !==
 				normalizeTrailOpacityPct(defaults.trailOpacityPct) ||
 			normalizeTrailLengthM(liveSettings.trailLengthM) !==
@@ -1115,6 +1126,11 @@
 		const gen = ++settingsSaveGen;
 		awaitedSettings = next;
 		snapshot = { ...snapshot, settings: next };
+		const nextDriverUp = !!next.mapDriverUp;
+		if (nextDriverUp !== driverUpMap) {
+			driverUpMap = nextDriverUp;
+			map?.setDriverUp(nextDriverUp);
+		}
 		// Paint map immediately (don't wait for the next telemetry tick).
 		map?.update(snapshot, dismissed, speedUnit);
 		notice = '';
@@ -1137,6 +1153,10 @@
 						finishColour: saved?.finishColour || payload.finishColour,
 						startColour: saved?.startColour || payload.startColour,
 						trackColour: saved?.trackColour ?? payload.trackColour,
+						// Bool omitempty: keep UI patch if reply omits the key.
+						mapDriverUp: saved?.mapDriverUp ?? payload.mapDriverUp,
+						hideWreckedCars: saved?.hideWreckedCars ?? payload.hideWreckedCars,
+						hideFinishedRacers: saved?.hideFinishedRacers ?? payload.hideFinishedRacers,
 					});
 					awaitedSettings = confirmed;
 					snapshot = { ...snapshot, settings: confirmed };
@@ -1169,6 +1189,7 @@
 			hideTrails: false,
 			hideWreckedCars: false,
 			hideFinishedRacers: false,
+			mapDriverUp: false,
 			trailOpacityPct: defaults.trailOpacityPct,
 			trailLengthM: defaults.trailLengthM,
 			trackColour: defaults.trackColour,
@@ -1737,7 +1758,10 @@
 				{mapStatus}
 				emptyCars={!visibleCars.length}
 				onUndo={undo}
-				onSetDriverUp={(value) => map?.setDriverUp(value)}
+				onSetDriverUp={(value) => {
+					map?.setDriverUp(value);
+					patchSettings({ mapDriverUp: value });
+				}}
 				onSetElevated={(value) => map?.setElevated(value)}
 				onToggleDrawTrack={(value) => patchSettings({ drawTrackOutline: value })}
 				onFocusIncident={(slot) => map?.focusIncident(slot)}

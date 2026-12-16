@@ -54,6 +54,12 @@ export interface Settings {
     "hideFinishedRacers"?: boolean;
 
     /**
+     * MapDriverUp: when true, rotate the live map with the local car heading.
+     * Omitted/false = north-up (default).
+     */
+    "mapDriverUp"?: boolean;
+
+    /**
      * TrailOpacityPct: nested under Show trails. 1–100; 0/omitted → 70.
      */
     "trailOpacityPct"?: number;

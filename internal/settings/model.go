@@ -32,6 +32,9 @@ type Settings struct {
 	// HideFinishedRacers: when true, hide STATUS_FINISH_SUCCESS markers on the map.
 	// Omitted/false = show (default ON).
 	HideFinishedRacers bool `json:"hideFinishedRacers,omitempty"`
+	// MapDriverUp: when true, rotate the live map with the local car heading.
+	// Omitted/false = north-up (default).
+	MapDriverUp bool `json:"mapDriverUp,omitempty"`
 	// TrailOpacityPct: nested under Show trails. 1–100; 0/omitted → 70.
 	TrailOpacityPct int `json:"trailOpacityPct,omitempty"`
 	// TrailLengthM: nested under Show trails. Metres of trail retained per car.
