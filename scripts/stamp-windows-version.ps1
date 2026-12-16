@@ -50,7 +50,12 @@ $infoText = @"
 	}
 }
 "@
-[System.IO.File]::WriteAllText($infoPath, ($infoText.TrimEnd() + "`n"), (New-Object System.Text.UTF8Encoding $false))
+# Always write LF so Windows PowerShell here-strings don't leave CRLF phantoms in git status.
+function Write-Utf8Lf([string]$Path, [string]$Text) {
+	$normalized = ($Text -replace "`r`n", "`n" -replace "`r", "`n").TrimEnd() + "`n"
+	[System.IO.File]::WriteAllText($Path, $normalized, (New-Object System.Text.UTF8Encoding $false))
+}
+Write-Utf8Lf $infoPath $infoText
 
 $manifest = Get-Content $manifestPath -Raw -Encoding UTF8
 # Only the app identity — never Common-Controls (must stay 6.0.0.0).
@@ -70,7 +75,7 @@ $manifest2 = [regex]::Replace(
 	'${1}6.0.0.0${2}',
 	1
 )
-[System.IO.File]::WriteAllText($manifestPath, $manifest2, (New-Object System.Text.UTF8Encoding $false))
+Write-Utf8Lf $manifestPath $manifest2
 
 $nsh = Get-Content $nshPath -Raw -Encoding UTF8
 $nsh2 = [regex]::Replace(
@@ -82,6 +87,6 @@ $nsh2 = [regex]::Replace(
 if ($nsh2 -eq $nsh -and $nsh -notmatch [regex]::Escape("!define INFO_PRODUCTVERSION `"$Version`"")) {
 	throw "failed to stamp INFO_PRODUCTVERSION in $nshPath"
 }
-[System.IO.File]::WriteAllText($nshPath, $nsh2, (New-Object System.Text.UTF8Encoding $false))
+Write-Utf8Lf $nshPath $nsh2
 
 Write-Host "Stamped Windows version $Version ($fourPart) into info.json, manifest, wails_tools.nsh"

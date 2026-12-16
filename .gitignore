@@ -17,3 +17,10 @@ build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
 # wails3 generate icons always writes a Mac .icns beside the Windows .ico
 build/darwin/
 
+# --- Do NOT ignore (clones / packaging need these tracked) ---
+# ui/bindings/     — committed Wails TS bindings (README); regenerate after Go API changes
+# go.mod / go.sum  — module identity
+# build/windows/info.json — stamped at package time but still required for syso / local builds
+# Ignoring tracked files cannot hide local "Modified" phantoms; use .gitattributes (LF)
+# and `git restore` after accidental regen/stamp noise. See internal WR-90 notes.
+

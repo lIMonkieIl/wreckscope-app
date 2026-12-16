@@ -1,0 +1,18 @@
+# Normalize text to LF in the repo so Windows autocrlf / Wails regen / stamp
+# scripts don't leave phantom "Modified" noise with empty diffs.
+* text=auto eol=lf
+
+# Explicit paths that have been phantom-dirty on Windows checkouts.
+go.mod text eol=lf
+go.sum text eol=lf
+build/windows/info.json text eol=lf
+ui/bindings/** text eol=lf
+
+# Keep binaries untouched.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.exe binary
+*.syso binary
+*.wasm binary
