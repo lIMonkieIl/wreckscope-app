@@ -491,7 +491,8 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			fillEl = node('path', {
 				'data-road': 'fill',
 				fill: colour,
-				'fill-opacity': '1',
+				// Map cleanup pass 1: soft fill so trails/features stay readable underlay/over.
+				'fill-opacity': '0.88',
 				'fill-rule': 'nonzero',
 				stroke: 'none',
 			}) as SVGPathElement;
@@ -499,21 +500,26 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		} else if (fillEl.parentNode !== learnLayer) {
 			learnLayer.append(fillEl);
 		}
+		fillEl.setAttribute('fill-opacity', '0.88');
 		if (!edgeEl) {
 			edgeEl = node('path', {
 				'data-road': 'edge',
 				fill: 'none',
 				stroke: 'var(--map-canvas)',
-				'stroke-opacity': '0.78',
-				'stroke-width': '0.85',
+				'stroke-opacity': '0.45',
+				'stroke-width': '0.7',
 				'stroke-linejoin': 'miter',
 				'stroke-miterlimit': '2',
 				'stroke-linecap': 'butt',
 				'vector-effect': 'non-scaling-stroke',
 			}) as SVGPathElement;
 			learnLayer.append(edgeEl);
-		} else if (edgeEl.parentNode !== learnLayer) {
-			learnLayer.append(edgeEl);
+		} else {
+			edgeEl.setAttribute('stroke-opacity', '0.45');
+			edgeEl.setAttribute('stroke-width', '0.7');
+			if (edgeEl.parentNode !== learnLayer) {
+				learnLayer.append(edgeEl);
+			}
 		}
 		// smoke15: never hide SVG for bake — always keep fill/edge paintable.
 		fillEl.removeAttribute('display');
@@ -793,10 +799,10 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		learnLayer.setAttribute('transform', layerXF);
 		path.setAttribute('transform', layerXF);
 		const outlineOn = !!(trackRibbons.length && latest?.settings.drawTrackOutline);
-		// Trails are a separate subtle underlay when corridor is on — not a second red stack.
+		// Trails: quiet racing-line underlay when asphalt is on (map cleanup pass 1).
 		path.setAttribute(
 			'opacity',
-			hasAlert ? '.12' : outlineOn ? (elevated ? '.28' : '.18') : elevated ? '.65' : '.34',
+			hasAlert ? '.10' : outlineOn ? (elevated ? '.16' : '.10') : elevated ? '.65' : '.34',
 		);
 		// Pipeline C: paint last-good only on rAF — never Moore/learn here.
 		// Phase E: optional bake overlay under SVG; never hide live fill/edge.
@@ -833,8 +839,8 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 						stroke: outlineOn
 							? ['#6a7a88', '#5c6e6a', '#7a7360', '#5a6578', '#6e5f72'][slot % 5]
 							: ['#cc494f', '#3c8f85', '#b99b47', '#556eaa', '#a66396'][slot % 5],
-						'stroke-width': outlineOn ? 0.4 : 1.25,
-						'stroke-opacity': outlineOn ? '0.2' : '1',
+						'stroke-width': outlineOn ? 0.28 : 1.25,
+						'stroke-opacity': outlineOn ? '0.14' : '1',
 						'vector-effect': 'non-scaling-stroke',
 					}),
 				);
@@ -1091,25 +1097,33 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 					);
 				markers.append(cross);
 			}
-			const nearRight = x > width - 110;
-			const label = node(
-				'text',
-				{
-					x: x + (nearRight ? (special ? -20 : -10) : special ? 20 : 10),
-					y: y + 4,
-					'text-anchor': nearRight ? 'end' : 'start',
-					fill: local ? '#83ceff' : medic ? medicLabel : 'var(--map-label)',
-					'font-size': special ? 12 : 11,
-					'font-weight': special ? 'bold' : 'normal',
-					'paint-order': 'stroke',
-					stroke: 'var(--map-canvas)',
-					'stroke-width': 3,
-					'font-family': 'Segoe UI,Arial',
-					opacity,
-				},
-				`${c.place || '-'} ${c.name}${local ? ' (You)' : medic ? ' (Medic)' : ''}`,
-			);
-			markers.append(label);
+			// Map cleanup pass 1: nameplates only for priority cars — bots stay icon+tooltip.
+			const showLabel =
+				special ||
+				c.slot === followedSlot ||
+				c.slot === selectedSlot ||
+				c.state === 'alert';
+			if (showLabel) {
+				const nearRight = x > width - 110;
+				const label = node(
+					'text',
+					{
+						x: x + (nearRight ? (special ? -20 : -10) : special ? 20 : 10),
+						y: y + 4,
+						'text-anchor': nearRight ? 'end' : 'start',
+						fill: local ? '#83ceff' : medic ? medicLabel : 'var(--map-label)',
+						'font-size': special ? 12 : 11,
+						'font-weight': special ? 'bold' : 'normal',
+						'paint-order': 'stroke',
+						stroke: 'var(--map-canvas)',
+						'stroke-width': 3,
+						'font-family': 'Segoe UI,Arial',
+						opacity,
+					},
+					`${c.place || '-'} ${c.name}${local ? ' (You)' : medic ? ' (Medic)' : ''}`,
+				);
+				markers.append(label);
+			}
 			marker.append(
 				node(
 					'title',
