@@ -90,6 +90,13 @@ type Settings struct {
 	LanEnabled bool `json:"lanEnabled"`
 	// HideToTray: when Device LAN is on, minimise/close hide to the system tray (Settings toggle).
 	HideToTray bool `json:"hideToTray"`
+	// Between-race loading timings (seconds). 0/omitted → defaults in Normalize.
+	// ReplaySeconds: last-N race-time replay window + once slide (10–60, default 30).
+	BetweenRaceReplaySeconds int `json:"betweenRaceReplaySeconds,omitempty"`
+	// ResultsSeconds: Results card once slide (10–40, default 20).
+	BetweenRaceResultsSeconds int `json:"betweenRaceResultsSeconds,omitempty"`
+	// SlideshowSeconds: screenshots / collage / game-art cycle slides (10–60, default 20).
+	BetweenRaceSlideshowSeconds int `json:"betweenRaceSlideshowSeconds,omitempty"`
 	// Medics: marked players (survive quit); remapped to slots by name while racing.
 	Medics []Medic `json:"medics,omitempty"`
 	// Window: last size/position (desktop); omitted until first quit/move.
@@ -124,9 +131,12 @@ func Default() Settings {
 		Theme:                 "wreckscope",
 		Mode:                  "system",
 		View:                  "recovery",
-		LanEnabled:            false,
-		HideToTray:            false,
-		Medics:                nil,
+		LanEnabled:                      false,
+		HideToTray:                      false,
+		BetweenRaceReplaySeconds:        30,
+		BetweenRaceResultsSeconds:       20,
+		BetweenRaceSlideshowSeconds:     20,
+		Medics:                          nil,
 	}
 }
 
@@ -162,8 +172,21 @@ func Normalize(s, fallback Settings) Settings {
 	s.MedicOverlayOffsetN = normalizeMarkerOverlayOffset(s.MedicOverlayOffsetN, fallback.MedicOverlayOffsetN)
 	s.TrailOpacityPct = normalizeTrailOpacityPct(s.TrailOpacityPct, fallback.TrailOpacityPct, 70)
 	s.TrailLengthM = normalizeTrailLengthM(s.TrailLengthM, fallback.TrailLengthM, 500)
+	s.BetweenRaceReplaySeconds = normalizeBetweenRaceSeconds(s.BetweenRaceReplaySeconds, fallback.BetweenRaceReplaySeconds, 30, 10, 60)
+	s.BetweenRaceResultsSeconds = normalizeBetweenRaceSeconds(s.BetweenRaceResultsSeconds, fallback.BetweenRaceResultsSeconds, 20, 10, 40)
+	s.BetweenRaceSlideshowSeconds = normalizeBetweenRaceSeconds(s.BetweenRaceSlideshowSeconds, fallback.BetweenRaceSlideshowSeconds, 20, 10, 60)
 	s.Medics = normalizeMedics(s.Medics)
 	return s
+}
+
+func normalizeBetweenRaceSeconds(value, fallback, brand, min, max int) int {
+	if value >= min && value <= max {
+		return value
+	}
+	if fallback >= min && fallback <= max {
+		return fallback
+	}
+	return brand
 }
 
 // Marker body scale (Settings / map markScale). Matches UI MARKER_BODY_SIZE.

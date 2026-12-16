@@ -1,8 +1,8 @@
-import type { RaceDetails, Standing, TelemetrySnapshot } from './telemetry';
+import type { DetectionSettings, RaceDetails, Standing, TelemetrySnapshot } from './telemetry';
 
 /** One timed pose sample for between-race replay (race-time ring buffer). */
 export type ReplaySample = {
-	/** ms from the start of the frozen 30s window. */
+	/** ms from the start of the frozen window. */
 	t: number;
 	x: number;
 	y?: number;
@@ -10,7 +10,7 @@ export type ReplaySample = {
 	heading: number;
 };
 
-/** One car’s last ~30s of race-time motion for between-race replay. */
+/** One car’s last N seconds of race-time motion for between-race replay. */
 export type ReplayCar = {
 	slot: number;
 	place: number;
@@ -25,9 +25,9 @@ export type BetweenRacePack = {
 	raceEpoch?: number;
 	track?: string;
 	trackId?: string;
-	/** Last ~30s of race-time motion (1:1 playback). */
+	/** Last N seconds of race-time motion (1:1 playback). */
 	replay: ReplayCar[];
-	/** Wall-clock span of `replay` (≤ REPLAY_WINDOW_MS). */
+	/** Wall-clock span of `replay`. */
 	replayDurationMs: number;
 	top3: Standing[];
 	/** Places 4–10 for the results card (may be shorter). */
@@ -38,16 +38,56 @@ export type BetweenRacePack = {
 	race?: RaceDetails | null;
 };
 
-export type BetweenRaceSlide = 'replay' | 'podium';
+/** Loading-screen image from Go (data URL). */
+export type BetweenRaceImage = {
+	kind: string;
+	name: string;
+	dataURL: string;
+};
 
-/** STEP 1 cycle only — collage comes later. */
-export const BETWEEN_RACE_SLIDES: BetweenRaceSlide[] = ['replay', 'podium'];
+/** Cycle-slide assets (savegame + optional fresh game-art cache). */
+export type BetweenRaceAssets = {
+	savegameRoot?: string;
+	profileId?: string;
+	screenshots: BetweenRaceImage[];
+	/** Garage wall — car_icons only. */
+	collage: BetweenRaceImage[];
+	/** Art wall — decal_groups only. */
+	artWall: BetweenRaceImage[];
+	gameArt: BetweenRaceImage[];
+	gameArtRoot?: string;
+};
 
-/** Capture + playback window: last 30 seconds of race time. */
-export const REPLAY_WINDOW_MS = 30_000;
+export type BetweenRaceSlide =
+	| 'replay'
+	| 'podium'
+	| 'screenshots'
+	| 'collage'
+	| 'artwall'
+	| 'gameart';
+
+/** Once-only after finish, then cycle forever (skip empty). */
+export const BETWEEN_RACE_ONCE_SLIDES: BetweenRaceSlide[] = ['replay', 'podium'];
+export const BETWEEN_RACE_CYCLE_SLIDES: BetweenRaceSlide[] = [
+	'screenshots',
+	'collage',
+	'artwall',
+	'gameart',
+];
+
+/** Max pose buffer so settings up to 60s still have samples. */
+export const POSE_BUFFER_MAX_MS = 60_000;
+
+/** Defaults when settings omit timings. */
+export const DEFAULT_REPLAY_SECONDS = 30;
+export const DEFAULT_RESULTS_SECONDS = 20;
+export const DEFAULT_SLIDESHOW_SECONDS = 20;
+
+/** @deprecated Prefer replayWindowMs(settings). */
+export const REPLAY_WINDOW_MS = DEFAULT_REPLAY_SECONDS * 1000;
+/** @deprecated Prefer slideDurationMs(slide, settings). */
 export const REPLAY_SLIDE_MS = REPLAY_WINDOW_MS;
-export const PODIUM_SLIDE_MS = 20_000;
-
+export const PODIUM_SLIDE_MS = DEFAULT_RESULTS_SECONDS * 1000;
 /** @deprecated Use REPLAY_SLIDE_MS — kept for call sites during rename. */
 export const LAST_LAP_SLIDE_MS = REPLAY_SLIDE_MS;
 
@@ -69,8 +109,40 @@ export const MARSHAL_COUNTDOWN = 49152;
 /** Marshal finish flag. */
 export const MARSHAL_FINISH = 4;
 
-export function slideDurationMs(slide: BetweenRaceSlide): number {
-	return slide === 'replay' ? REPLAY_SLIDE_MS : PODIUM_SLIDE_MS;
+export function clampInt(n: number, min: number, max: number, fallback: number): number {
+	const v = Math.round(Number(n));
+	if (Number.isFinite(v) && v >= min && v <= max) return v;
+	return fallback;
+}
+
+export function replaySeconds(settings?: DetectionSettings | null): number {
+	return clampInt(settings?.betweenRaceReplaySeconds ?? 0, 10, 60, DEFAULT_REPLAY_SECONDS);
+}
+
+export function resultsSeconds(settings?: DetectionSettings | null): number {
+	return clampInt(settings?.betweenRaceResultsSeconds ?? 0, 10, 40, DEFAULT_RESULTS_SECONDS);
+}
+
+export function slideshowSeconds(settings?: DetectionSettings | null): number {
+	return clampInt(settings?.betweenRaceSlideshowSeconds ?? 0, 10, 60, DEFAULT_SLIDESHOW_SECONDS);
+}
+
+export function replayWindowMs(settings?: DetectionSettings | null): number {
+	return replaySeconds(settings) * 1000;
+}
+
+export function slideDurationMs(
+	slide: BetweenRaceSlide,
+	settings?: DetectionSettings | null,
+): number {
+	switch (slide) {
+		case 'replay':
+			return replayWindowMs(settings);
+		case 'podium':
+			return resultsSeconds(settings) * 1000;
+		default:
+			return slideshowSeconds(settings) * 1000;
+	}
 }
 
 export function sessionStatusOf(race?: RaceDetails | null): number {
@@ -100,19 +172,28 @@ export function isSessionPostRace(race?: RaceDetails | null): boolean {
 	return ((race?.flags ?? 0) & MARSHAL_FINISH) !== 0;
 }
 
+function fieldPresent(snapshot: {
+	cars?: { length: number } | null;
+	standings?: { length: number } | null;
+}): boolean {
+	return (snapshot.cars?.length ?? 0) > 0 || (snapshot.standings?.length ?? 0) > 0;
+}
+
 /**
- * True only for real between-race / post-race waits.
- * Never PAUSED, COUNTDOWN, or PRE_RACE.
+ * True when loading slides may run: post-race, lobby wait, main menu / idle.
+ * Never PAUSED or COUNTDOWN. PRE_RACE only when a field is present (pre-green grid);
+ * empty PRE_RACE / main menu → slides (not a blank map).
  * POST_RACE / finish marshal wins even if status still lags on RACING.
- * Post-race game REPLAY cinematic is allowed (not the same as pause).
  */
 export function isBetweenRaceMoment(snapshot: {
 	sessionRacing?: boolean;
 	race?: RaceDetails | null;
+	cars?: { length: number } | null;
+	standings?: { length: number } | null;
 }): boolean {
 	const race = snapshot.race;
 	if (isGamePaused(race)) return false;
-	if (isSessionCountdown(race) || isSessionPreRace(race)) return false;
+	if (isSessionCountdown(race)) return false;
 
 	// Finish / post-race first — status often lags behind the marshal finish bit.
 	if (isSessionPostRace(race)) return true;
@@ -122,29 +203,101 @@ export function isBetweenRaceMoment(snapshot: {
 	const st = sessionStatusOf(race);
 	if (st === SESSION_RACING) return false;
 
-	// Lobby wait after a race (details dropped or session cleared).
+	// Pre-green with cars/standings → live map. Main menu / empty session → slides.
+	if (isSessionPreRace(race)) return !fieldPresent(snapshot);
+
+	// Lobby wait, main menu, or race details dropped.
 	if (!race || st === SESSION_NONE) return true;
 	return false;
 }
 
-/** Pre-green / countdown / pause — live map stays up (no slideshow). */
+/** Pre-green (with field) / countdown / pause — live map stays up (no slideshow). */
 export function isLiveMapHoldMoment(snapshot: {
 	sessionRacing?: boolean;
 	race?: RaceDetails | null;
+	cars?: { length: number } | null;
+	standings?: { length: number } | null;
 }): boolean {
 	const race = snapshot.race;
 	if (isGamePaused(race)) return true;
 	if (snapshot.sessionRacing) return false;
-	return isSessionPreRace(race) || isSessionCountdown(race);
+	if (isSessionCountdown(race)) return true;
+	return isSessionPreRace(race) && fieldPresent(snapshot);
 }
 
-/** Skip replay when no motion was captured; Results only with real data. */
-export function slidesForPack(pack: BetweenRacePack | null | undefined): BetweenRaceSlide[] {
+export function emptyBetweenRaceAssets(): BetweenRaceAssets {
+	return { screenshots: [], collage: [], artWall: [], gameArt: [] };
+}
+
+export function packHasReplay(pack: BetweenRacePack | null | undefined): boolean {
+	return !!pack?.replay.some((c) => c.samples.length >= 2);
+}
+
+/** Once slides with data, then cycle slides with assets (skip empty). */
+export function onceSlidesForPack(pack: BetweenRacePack | null | undefined): BetweenRaceSlide[] {
 	if (!pack) return [];
 	const slides: BetweenRaceSlide[] = [];
-	if (pack.replay.some((c) => c.samples.length >= 2)) slides.push('replay');
+	if (packHasReplay(pack)) slides.push('replay');
 	if (packHasResultsCard(pack)) slides.push('podium');
 	return slides;
+}
+
+export function cycleSlidesForAssets(
+	assets: BetweenRaceAssets | null | undefined,
+): BetweenRaceSlide[] {
+	if (!assets) return [];
+	const slides: BetweenRaceSlide[] = [];
+	if (assets.screenshots.length) slides.push('screenshots');
+	if (assets.collage.length) slides.push('collage');
+	if (assets.artWall.length) slides.push('artwall');
+	if (assets.gameArt.length) slides.push('gameart');
+	return slides;
+}
+
+/**
+ * Full ordered playlist helper for first slide pick.
+ * Playback itself is once → then cycle (see RecoveryDashboard sequencer).
+ */
+export function slidesForPack(
+	pack: BetweenRacePack | null | undefined,
+	assets?: BetweenRaceAssets | null,
+): BetweenRaceSlide[] {
+	const once = onceSlidesForPack(pack);
+	const cycle = cycleSlidesForAssets(assets);
+	return [...once, ...cycle];
+}
+
+export type BetweenRaceAdvance = {
+	slide: BetweenRaceSlide;
+	inCycle: boolean;
+	/** True when once playlist finished and there is nothing left to show yet. */
+	hold?: boolean;
+};
+
+/**
+ * Pure once→cycle advance. Never re-loops the once playlist.
+ * When once is done and cycle is empty, returns hold (caller keeps last slide).
+ */
+export function advanceBetweenRacePlayback(
+	current: BetweenRaceSlide,
+	inCycle: boolean,
+	pack: BetweenRacePack | null | undefined,
+	assets: BetweenRaceAssets | null | undefined,
+): BetweenRaceAdvance {
+	const once = onceSlidesForPack(pack);
+	const cycle = cycleSlidesForAssets(assets);
+	if (!inCycle) {
+		const idx = once.indexOf(current);
+		if (idx >= 0 && idx + 1 < once.length) {
+			return { slide: once[idx + 1], inCycle: false };
+		}
+		if (cycle.length) return { slide: cycle[0], inCycle: true };
+		return { slide: current, inCycle: false, hold: true };
+	}
+	if (!cycle.length) return { slide: current, inCycle: true, hold: true };
+	const idx = cycle.indexOf(current);
+	const next = cycle[(idx >= 0 ? idx + 1 : 0) % cycle.length] ?? cycle[0];
+	return { slide: next, inCycle: true };
 }
 
 function hasRealLapTime(s: Standing | null | undefined): boolean {
@@ -191,6 +344,25 @@ export function fastestFromStandings(standings: Standing[]): Standing | null {
 	return best;
 }
 
+export function slideTitle(slide: BetweenRaceSlide, replaySec = DEFAULT_REPLAY_SECONDS): string {
+	switch (slide) {
+		case 'replay':
+			return `Last ${replaySec} seconds`;
+		case 'podium':
+			return 'Results';
+		case 'screenshots':
+			return 'Screenshots';
+		case 'collage':
+			return 'Garage wall';
+		case 'artwall':
+			return 'Art wall';
+		case 'gameart':
+			return 'Wreckfest 2';
+		default:
+			return 'Loading';
+	}
+}
+
 /** True when we should run the between-race slideshow instead of live map / empty prompt. */
 export function shouldShowBetweenRaceSlideshow(
 	sessionRacing: boolean | undefined,
@@ -198,13 +370,16 @@ export function shouldShowBetweenRaceSlideshow(
 	mode: string | undefined,
 	pack: BetweenRacePack | null | undefined,
 	race?: RaceDetails | null,
+	assets?: BetweenRaceAssets | null,
+	field?: { cars?: { length: number } | null; standings?: { length: number } | null },
 ): boolean {
-	const hasReplay = !!pack?.replay.some((c) => c.samples.length >= 2);
-	if (!hasReplay && !packHasResultsCard(pack)) return false;
+	if (!slidesForPack(pack, assets).length) return false;
 	if (
 		!isBetweenRaceMoment({
 			sessionRacing,
 			race: race ?? pack?.race,
+			cars: field?.cars,
+			standings: field?.standings,
 		})
 	) {
 		return false;

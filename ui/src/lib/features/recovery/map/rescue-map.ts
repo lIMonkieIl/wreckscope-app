@@ -15,8 +15,7 @@ import {
 import { ackTrackLearnRevision } from '../client';
 import { displaySpeed } from '../speed';
 import {
-	REPLAY_SLIDE_MS,
-	REPLAY_WINDOW_MS,
+	POSE_BUFFER_MAX_MS,
 	fastestFromStandings,
 	fieldRestFromStandings,
 	isBetweenRaceMoment,
@@ -25,7 +24,7 @@ import {
 	isSessionCountdown,
 	isSessionPostRace,
 	isSessionPreRace,
-	packHasResultsCard,
+	replayWindowMs,
 	sampleAtTime,
 	top3FromStandings,
 	type BetweenRacePack,
@@ -450,18 +449,20 @@ export function mountRescueMap(
 		}
 		replayPaint = false;
 	}
-	function clearBetweenRace() {
+	function clearBetweenRace(notify = true) {
+		const had = !!betweenRacePack || !!betweenRaceSlide;
 		stopReplayLoop();
 		betweenRacePack = null;
 		betweenRaceSlide = null;
 		replayTrailsSeeded = false;
-		onBetweenRacePack?.(null);
+		// notify=false when dashboard is already resetting (avoids onBetweenRacePack recursion).
+		if (notify && had) onBetweenRacePack?.(null);
 	}
 	function pushRacePoseBuffer(cars: RecoveryCar[]) {
 		const now = performance.now();
 		if (now - lastPoseBufferPush < 80) return;
 		lastPoseBufferPush = now;
-		const cutoff = now - REPLAY_WINDOW_MS;
+		const cutoff = now - POSE_BUFFER_MAX_MS;
 		for (const c of cars) {
 			if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) continue;
 			let arr = racePoseBuffer.get(c.slot) || [];
@@ -478,20 +479,21 @@ export function mountRescueMap(
 				best: c.best,
 			});
 			while (arr.length && arr[0].t < cutoff) arr.shift();
-			if (arr.length > 900) arr = arr.slice(arr.length - 900);
+			if (arr.length > 1800) arr = arr.slice(arr.length - 1800);
 			racePoseBuffer.set(c.slot, arr);
 		}
 	}
 	function freezeBetweenRacePack(snapshot: TelemetrySnapshot): BetweenRacePack | null {
 		const standings = snapshot.standings?.length ? snapshot.standings : snapshot.cars;
 		const now = performance.now();
-		const windowStart = now - REPLAY_WINDOW_MS;
+		const windowMs = replayWindowMs(snapshot.settings);
+		const windowStart = now - windowMs;
 		const replay: ReplayCar[] = [];
 		let replayDurationMs = 0;
 		for (const [slot, buf] of racePoseBuffer) {
 			const kept = buf.filter((s) => s.t >= windowStart);
 			if (kept.length < 2) continue;
-			// Shared timeline: t=0 is the start of the frozen 30s window for every car.
+			// Shared timeline: t=0 is the start of the frozen window for every car.
 			const samples: ReplaySample[] = kept.map((s) => ({
 				t: s.t - windowStart,
 				x: s.x,
@@ -520,7 +522,7 @@ export function mountRescueMap(
 			track: snapshot.race?.track || snapshot.trackLearn?.trackName,
 			trackId: snapshot.race?.trackId || snapshot.trackLearn?.trackId,
 			replay,
-			replayDurationMs: Math.min(REPLAY_WINDOW_MS, Math.max(replayDurationMs, 1)),
+			replayDurationMs: Math.min(windowMs, Math.max(replayDurationMs, 1)),
 			top3,
 			fieldRest,
 			fastest:
@@ -528,8 +530,8 @@ export function mountRescueMap(
 			standings: standings.map((s) => ({ ...s })),
 			race: snapshot.race ? { ...snapshot.race } : null,
 		};
-		// Need replay motion and/or a Results card with real lap times.
-		if (!replay.length && !packHasResultsCard(pack)) return null;
+		// Always freeze a pack shell so cycle slides (screenshots/collage/game art)
+		// can still run when replay/results have no data.
 		return pack;
 	}
 	function enterBetweenRace(snapshot: TelemetrySnapshot) {
@@ -537,9 +539,10 @@ export function mountRescueMap(
 		const pack = freezeBetweenRacePack(snapshot);
 		if (!pack) return;
 		betweenRacePack = pack;
-		betweenRaceSlide = betweenRaceSlide ?? 'replay';
+		// Dashboard picks first non-empty slide (skip empty replay/results).
+		betweenRaceSlide = null;
+		stopReplayLoop();
 		onBetweenRacePack?.(pack);
-		startReplayLoop();
 	}
 	function startReplayLoop() {
 		stopReplayLoop();
@@ -1882,7 +1885,9 @@ export function mountRescueMap(
 		if (betweenRacePack && betweenRaceSlide) {
 			const elapsed = performance.now() - replayStartedAt;
 			const playheadMs =
-				betweenRaceSlide === 'replay' ? elapsed % REPLAY_SLIDE_MS : betweenRacePack.replayDurationMs;
+				betweenRaceSlide === 'replay'
+					? elapsed % Math.max(betweenRacePack.replayDurationMs, 1)
+					: betweenRacePack.replayDurationMs;
 			seedReplayTrails(playheadMs);
 			replayPaint = true;
 			try {
@@ -2122,7 +2127,6 @@ export function mountRescueMap(
 	return {
 		update(snapshot: TelemetrySnapshot, dismissed: ReadonlySet<string>, unit: SpeedUnit = 'km/h') {
 			speedUnit = unit;
-			const wasRacing = !!latest?.sessionRacing;
 			if (latest && (latest.mode !== snapshot.mode || latest.raceEpoch !== snapshot.raceEpoch))
 				resetMapHistory();
 			if (
@@ -2293,7 +2297,7 @@ export function mountRescueMap(
 			}
 			const allowSlides = !pauseHold && isBetweenRaceMoment(snapshot);
 			if (betweenRacePack && !allowSlides) {
-				// Pause / countdown / pre-race / green — never keep slides up.
+				// Pause / countdown / pre-green field / green — never keep slides up.
 				clearBetweenRace();
 			} else if (nowRacing && betweenRacePack && !isSessionPostRace(snapshot.race)) {
 				clearBetweenRace();
@@ -2302,17 +2306,17 @@ export function mountRescueMap(
 				!betweenRacePack &&
 				(snapshot.connection === 'live' ||
 					snapshot.connection === 'stale' ||
-					snapshot.mode === 'demo') &&
-				(wasRacing ||
-					racePoseBuffer.size > 0 ||
-					isSessionPostRace(snapshot.race))
+					snapshot.mode === 'demo')
 			) {
+				// Idle / main menu / post-race — enter even with no just-finished pack;
+				// dashboard cycles savegame loading screens when replay/results are empty.
 				enterBetweenRace(snapshot);
 			}
 			// Live snapshots keep driving paint; slideshow uses its own rAF.
 			if (!betweenRacePack || !betweenRaceSlide) redrawMap();
 		},
 		setBetweenRaceSlide,
+		clearBetweenRace,
 		getBetweenRacePack() {
 			return betweenRacePack;
 		},

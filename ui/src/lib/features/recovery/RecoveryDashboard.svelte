@@ -59,17 +59,24 @@
 	import { clock } from './timingDisplay';
 	import { fieldCompletedLaps } from './laps';
 	import {
+		advanceBetweenRacePlayback,
+		cycleSlidesForAssets,
+		emptyBetweenRaceAssets,
 		isBetweenRaceMoment,
 		isGamePaused,
 		isSessionCountdown,
 		isSessionPostRace,
 		isSessionPreRace,
+		onceSlidesForPack,
+		replaySeconds,
 		shouldShowBetweenRaceSlideshow,
 		slideDurationMs,
 		slidesForPack,
+		type BetweenRaceAssets,
 		type BetweenRacePack,
 		type BetweenRaceSlide,
 	} from './betweenRace';
+	import { fetchBetweenRaceLoadingAssets } from './client';
 	import {
 		effectiveMedicSlots,
 		type DashboardView,
@@ -128,6 +135,9 @@
 		view: 'recovery',
 		lanEnabled: false,
 		hideToTray: false,
+		betweenRaceReplaySeconds: 30,
+		betweenRaceResultsSeconds: 20,
+		betweenRaceSlideshowSeconds: 20,
 	};
 
 	type DeviceListenState = 'off' | 'online' | 'error';
@@ -224,7 +234,31 @@
 			mapDriverUp: !!settings.mapDriverUp,
 			trailOpacityPct: normalizeTrailOpacityPct(settings.trailOpacityPct, defaults.trailOpacityPct),
 			trailLengthM: normalizeTrailLengthM(settings.trailLengthM, defaults.trailLengthM),
+			betweenRaceReplaySeconds: clampInt(
+				settings.betweenRaceReplaySeconds,
+				10,
+				60,
+				defaults.betweenRaceReplaySeconds ?? 30,
+			),
+			betweenRaceResultsSeconds: clampInt(
+				settings.betweenRaceResultsSeconds,
+				10,
+				40,
+				defaults.betweenRaceResultsSeconds ?? 20,
+			),
+			betweenRaceSlideshowSeconds: clampInt(
+				settings.betweenRaceSlideshowSeconds,
+				10,
+				60,
+				defaults.betweenRaceSlideshowSeconds ?? 20,
+			),
 		};
+	}
+
+	function clampInt(n: number | undefined, min: number, max: number, fallback: number) {
+		const v = Math.round(Number(n));
+		if (Number.isFinite(v) && v >= min && v <= max) return v;
+		return fallback;
 	}
 
 	function normalizeTrailOpacityPct(value: number | undefined, fallback = 70) {
@@ -331,7 +365,13 @@
 			Boolean(a.hideToTray) === Boolean(b.hideToTray) &&
 			a.theme === b.theme &&
 			a.mode === b.mode &&
-			normalizeView(a.view) === normalizeView(b.view)
+			normalizeView(a.view) === normalizeView(b.view) &&
+			clampInt(a.betweenRaceReplaySeconds, 10, 60, 30) ===
+				clampInt(b.betweenRaceReplaySeconds, 10, 60, 30) &&
+			clampInt(a.betweenRaceResultsSeconds, 10, 40, 20) ===
+				clampInt(b.betweenRaceResultsSeconds, 10, 40, 20) &&
+			clampInt(a.betweenRaceSlideshowSeconds, 10, 60, 20) ===
+				clampInt(b.betweenRaceSlideshowSeconds, 10, 60, 20)
 		);
 	}
 
@@ -354,6 +394,14 @@
 	} | null>(null);
 	let betweenRacePack = $state<BetweenRacePack | null>(null);
 	let betweenRaceSlide = $state<BetweenRaceSlide | null>(null);
+	let betweenRaceAssets = $state<BetweenRaceAssets>(emptyBetweenRaceAssets());
+	/** After once slides finish, cycle screenshots/collage/gameart. */
+	let betweenRaceInCycle = $state(false);
+	/** Once playlist finished; waiting for cycle assets or holding last once slide. */
+	let betweenRaceOnceDone = $state(false);
+	let betweenRaceAssetsGen = 0;
+	let betweenRaceTimer: ReturnType<typeof setTimeout> | undefined;
+	let betweenRaceTimerToken = 0;
 	/** Stay out of slides through pause even if the race blob ages out. */
 	let pauseHold = $state(false);
 	let compactLayout = $state(false),
@@ -576,9 +624,12 @@
 				snapshot.mode,
 				betweenRacePack,
 				snapshot.race ?? betweenRacePack?.race,
+				betweenRaceAssets,
+				snapshot,
 			) &&
 			!!betweenRaceSlide,
 	);
+	let betweenRaceReplaySec = $derived(replaySeconds(liveSettings));
 	let localCar = $derived(
 		snapshot.localSlot != null ? carsBySlot.get(snapshot.localSlot) : undefined,
 	);
@@ -666,21 +717,74 @@
 		return file && Object.hasOwn(trackPreviews, file) ? '/track-previews/' + file : '';
 	});
 
-	$effect(() => {
-		if (!slideshowActive || !betweenRacePack || !betweenRaceSlide) return;
-		const pack = betweenRacePack;
+	function clearBetweenRaceTimer() {
+		betweenRaceTimerToken++;
+		if (betweenRaceTimer !== undefined) {
+			clearTimeout(betweenRaceTimer);
+			betweenRaceTimer = undefined;
+		}
+	}
+
+	function setBetweenRaceSlideUi(next: BetweenRaceSlide | null) {
+		betweenRaceSlide = next;
+		map?.setBetweenRaceSlide(next);
+	}
+
+	/** Timer must not live in $effect — liveSettings/pack identity changes every feed tick and was resetting forever. */
+	function scheduleBetweenRaceAdvance() {
+		clearBetweenRaceTimer();
+		if (pauseHold || !betweenRacePack || !betweenRaceSlide) return;
+		if (
+			!shouldShowBetweenRaceSlideshow(
+				snapshot.sessionRacing,
+				snapshot.connection,
+				snapshot.mode,
+				betweenRacePack,
+				snapshot.race ?? betweenRacePack.race,
+				betweenRaceAssets,
+				snapshot,
+			)
+		) {
+			return;
+		}
 		const slide = betweenRaceSlide;
-		const slides = slidesForPack(pack);
-		if (slides.length < 2) return;
-		const ms = slideDurationMs(slide);
-		const id = setTimeout(() => {
-			const idx = slides.indexOf(slide);
-			const next = slides[(idx + 1) % slides.length] ?? slides[0];
-			betweenRaceSlide = next;
-			map?.setBetweenRaceSlide(next);
+		const ms = slideDurationMs(slide, snapshot.settings);
+		const token = betweenRaceTimerToken;
+		betweenRaceTimer = setTimeout(() => {
+			if (token !== betweenRaceTimerToken) return;
+			betweenRaceTimer = undefined;
+			const pack = betweenRacePack;
+			if (!pack || !betweenRaceSlide) return;
+			const step = advanceBetweenRacePlayback(
+				betweenRaceSlide,
+				betweenRaceInCycle,
+				pack,
+				betweenRaceAssets,
+			);
+			if (step.hold) {
+				// Once done (or cycle empty) — keep current slide; assets arrival can start cycle.
+				betweenRaceOnceDone = true;
+				return;
+			}
+			if (step.inCycle) {
+				betweenRaceInCycle = true;
+				betweenRaceOnceDone = true;
+			}
+			setBetweenRaceSlideUi(step.slide);
+			scheduleBetweenRaceAdvance();
 		}, ms);
-		return () => clearTimeout(id);
-	});
+	}
+
+	function enterCycleIfReady() {
+		const cycle = cycleSlidesForAssets(betweenRaceAssets);
+		if (!cycle.length || !betweenRacePack) return false;
+		if (!betweenRaceOnceDone && onceSlidesForPack(betweenRacePack).length) return false;
+		betweenRaceInCycle = true;
+		betweenRaceOnceDone = true;
+		setBetweenRaceSlideUi(cycle[0]);
+		scheduleBetweenRaceAdvance();
+		return true;
+	}
 	const modes = ['Banger Race', 'Deathmatch', 'Last Man Standing'];
 	const damageModes = ['Wrecker', 'Normal', 'Realistic'];
 	const marshalFlags = [
@@ -810,31 +914,98 @@
 		entry.outcome = 'False alarm';
 	}
 
+	function resetBetweenRaceUi() {
+		clearBetweenRaceTimer();
+		betweenRacePack = null;
+		betweenRaceSlide = null;
+		betweenRaceAssets = emptyBetweenRaceAssets();
+		betweenRaceInCycle = false;
+		betweenRaceOnceDone = false;
+		betweenRaceAssetsGen++;
+		map?.clearBetweenRace?.(false);
+	}
+
+	function applyBetweenRaceSlide(
+		pack: BetweenRacePack,
+		assets: BetweenRaceAssets,
+		opts?: { finalize?: boolean },
+	) {
+		betweenRacePack = pack;
+		betweenRaceAssets = assets;
+		const once = onceSlidesForPack(pack);
+		const cycle = cycleSlidesForAssets(assets);
+		if (!once.length && !cycle.length) {
+			if (opts?.finalize) resetBetweenRaceUi();
+			return;
+		}
+		// Assets arrived after once finished — start the cycle immediately.
+		if (betweenRaceOnceDone || (!once.length && cycle.length)) {
+			if (enterCycleIfReady()) return;
+		}
+		// Mid-once: keep current once slide; only ensure a timer is running.
+		if (betweenRaceSlide && once.includes(betweenRaceSlide) && !betweenRaceInCycle) {
+			if (betweenRaceTimer === undefined) scheduleBetweenRaceAdvance();
+			return;
+		}
+		if (betweenRaceSlide && betweenRaceInCycle && cycle.includes(betweenRaceSlide)) {
+			if (betweenRaceTimer === undefined) scheduleBetweenRaceAdvance();
+			return;
+		}
+		// Fresh start: skip empty once slides (onceSlidesForPack already omits them).
+		if (once.length) {
+			betweenRaceInCycle = false;
+			betweenRaceOnceDone = false;
+			setBetweenRaceSlideUi(once[0]);
+			scheduleBetweenRaceAdvance();
+			return;
+		}
+		enterCycleIfReady();
+	}
+
 	function onBetweenRacePack(pack: BetweenRacePack | null) {
 		if (!pack) {
-			betweenRacePack = null;
-			betweenRaceSlide = null;
-			map?.setBetweenRaceSlide(null);
+			resetBetweenRaceUi();
 			return;
 		}
-		const slides = slidesForPack(pack);
-		if (!slides.length) {
-			betweenRacePack = null;
-			betweenRaceSlide = null;
-			map?.setBetweenRaceSlide(null);
-			return;
-		}
-		betweenRacePack = pack;
-		if (pack.standings.length) {
+		// Idle/menu shell may lack track — keep last hub label for loading chrome.
+		const enriched: BetweenRacePack = {
+			...pack,
+			track: pack.track || heldHub?.race?.track || hubRace?.track,
+			trackId: pack.trackId || heldHub?.race?.trackId || hubRace?.trackId,
+			race: pack.race ?? heldHub?.race ?? hubRace ?? null,
+		};
+		if (enriched.standings.length) {
 			heldHub = {
-				standings: pack.standings,
-				race: pack.race ?? undefined,
-				raceEpoch: pack.raceEpoch,
+				standings: enriched.standings,
+				race: enriched.race ?? undefined,
+				raceEpoch: enriched.raceEpoch,
 			};
 		}
-		const first = slides[0] ?? null;
-		betweenRaceSlide = first;
-		map?.setBetweenRaceSlide(first);
+		const gen = ++betweenRaceAssetsGen;
+		clearBetweenRaceTimer();
+		betweenRaceInCycle = false;
+		betweenRaceOnceDone = true; // idle: skip empty once; go straight to cycle when assets land
+		betweenRaceSlide = null;
+		if (onceSlidesForPack(enriched).length) betweenRaceOnceDone = false;
+		applyBetweenRaceSlide(enriched, emptyBetweenRaceAssets());
+		void fetchBetweenRaceLoadingAssets()
+			.then((bundle) => {
+				if (gen !== betweenRaceAssetsGen) return;
+				const assets: BetweenRaceAssets = {
+					savegameRoot: bundle.savegameRoot,
+					profileId: bundle.profileId,
+					screenshots: bundle.screenshots ?? [],
+					collage: bundle.collage ?? [],
+					artWall: bundle.artWall ?? [],
+					gameArt: bundle.gameArt ?? [],
+					gameArtRoot: bundle.gameArtRoot,
+				};
+				applyBetweenRaceSlide(enriched, assets, { finalize: true });
+			})
+			.catch(() => {
+				if (gen !== betweenRaceAssetsGen) return;
+				applyBetweenRaceSlide(enriched, emptyBetweenRaceAssets(), { finalize: true });
+			});
 	}
 
 	function receive(next: TelemetrySnapshot) {
@@ -881,8 +1052,7 @@
 		}
 		if (betweenRacePack && (pauseHold || !isBetweenRaceMoment(next))) {
 			// Pause / countdown / pre-race / green — never keep slides up.
-			betweenRacePack = null;
-			betweenRaceSlide = null;
+			resetBetweenRaceUi();
 		}
 
 		if (previousMode !== feedMode || next.raceEpoch !== previousEpoch) {
@@ -1233,7 +1403,13 @@
 			Boolean(liveSettings.racerOverlayHide) !== Boolean(defaults.racerOverlayHide) ||
 			Boolean(liveSettings.medicOverlayHide) !== Boolean(defaults.medicOverlayHide) ||
 			Boolean(liveSettings.hideToTray) !== Boolean(defaults.hideToTray) ||
-			normalizeView(liveSettings.view) !== normalizeView(defaults.view),
+			normalizeView(liveSettings.view) !== normalizeView(defaults.view) ||
+			clampInt(liveSettings.betweenRaceReplaySeconds, 10, 60, 30) !==
+				clampInt(defaults.betweenRaceReplaySeconds, 10, 60, 30) ||
+			clampInt(liveSettings.betweenRaceResultsSeconds, 10, 40, 20) !==
+				clampInt(defaults.betweenRaceResultsSeconds, 10, 40, 20) ||
+			clampInt(liveSettings.betweenRaceSlideshowSeconds, 10, 60, 20) !==
+				clampInt(defaults.betweenRaceSlideshowSeconds, 10, 60, 20),
 	);
 	let detectionChanged = $derived(
 		liveSettings.cautionSeconds !== defaults.cautionSeconds ||
@@ -1887,6 +2063,8 @@
 				emptyCars={!visibleCars.length && !slideshowActive && !hasMapContext}
 				betweenRacePack={slideshowActive ? betweenRacePack : null}
 				betweenRaceSlide={slideshowActive ? betweenRaceSlide : null}
+				betweenRaceAssets={slideshowActive ? betweenRaceAssets : null}
+				betweenRaceReplaySeconds={betweenRaceReplaySec}
 				{carPreview}
 				onUndo={undo}
 				onSetDriverUp={(value) => {

@@ -12,6 +12,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as loadingart$0 from "../loadingart/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as racefeed$0 from "../racefeed/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -40,6 +43,15 @@ export function AppVersion(): $CancellablePromise<string> {
  */
 export function ApplyUpdate(): $CancellablePromise<update$0.Status> {
     return $Call.ByID(2287023727);
+}
+
+/**
+ * BetweenRaceLoadingAssets returns savegame + optional game-art images for
+ * between-race cycle slides. Game art comes from %AppData%\WreckScope\loading-art
+ * (fresh datamine cache) — never the stale Desktop assets-extracted dump.
+ */
+export function BetweenRaceLoadingAssets(): $CancellablePromise<loadingart$0.Bundle> {
+    return $Call.ByID(670168728);
 }
 
 export function BrowseTelemetryConfig(): $CancellablePromise<string> {

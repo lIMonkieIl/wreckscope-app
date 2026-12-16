@@ -227,8 +227,32 @@ body.map-open {
 	position: absolute;
 	inset: 0;
 	z-index: 3;
+	width: 100%;
+	height: 100%;
+	max-width: none;
+	max-height: none;
 	pointer-events: none;
 	animation: between-race-fade-in 700ms ease both;
+}
+.map-surface:is(:fullscreen, .map-expanded) > .between-race-slideshow {
+	/* Match map SVG: fill the expanded / true-fullscreen surface. */
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	max-width: none;
+	max-height: none;
+}
+/*
+ * Image / results slides own the surface — hide the live map under them.
+ * Pose replay paints on #map, so keep it visible while data-slide="replay".
+ */
+.map-surface:has(> .between-race-slideshow:not([data-slide='replay'])) > #map {
+	visibility: hidden;
+	pointer-events: none;
+}
+.map-surface:has(> .between-race-slideshow[data-slide='replay']) > #map {
+	visibility: visible;
 }
 @keyframes between-race-fade-in {
 	from {

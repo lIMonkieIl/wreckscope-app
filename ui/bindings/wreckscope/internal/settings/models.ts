@@ -165,6 +165,22 @@ export interface Settings {
     "hideToTray": boolean;
 
     /**
+     * Between-race loading timings (seconds). 0/omitted → defaults in Normalize.
+     * ReplaySeconds: last-N race-time replay window + once slide (10–60, default 30).
+     */
+    "betweenRaceReplaySeconds"?: number;
+
+    /**
+     * ResultsSeconds: Results card once slide (10–40, default 20).
+     */
+    "betweenRaceResultsSeconds"?: number;
+
+    /**
+     * SlideshowSeconds: screenshots / collage / game-art cycle slides (10–60, default 20).
+     */
+    "betweenRaceSlideshowSeconds"?: number;
+
+    /**
      * Medics: marked players (survive quit); remapped to slots by name while racing.
      */
     "medics"?: Medic[] | null;

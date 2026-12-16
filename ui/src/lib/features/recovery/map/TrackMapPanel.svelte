@@ -2,7 +2,7 @@
 	import ControlIcon from '#lib/components/ControlIcon.svelte';
 	import BetweenRaceSlideshow from '../BetweenRaceSlideshow.svelte';
 	import Incident from '../Incident.svelte';
-	import type { BetweenRacePack, BetweenRaceSlide } from '../betweenRace';
+	import type { BetweenRaceAssets, BetweenRacePack, BetweenRaceSlide } from '../betweenRace';
 	import type { RecoveryCar, SpeedUnit } from '../telemetry';
 
 	let {
@@ -21,6 +21,8 @@
 		emptyCars,
 		betweenRacePack = null,
 		betweenRaceSlide = null,
+		betweenRaceAssets = null,
+		betweenRaceReplaySeconds = 30,
 		carPreview = () => '',
 		onUndo,
 		onSetDriverUp,
@@ -48,6 +50,8 @@
 		emptyCars: boolean;
 		betweenRacePack?: BetweenRacePack | null;
 		betweenRaceSlide?: BetweenRaceSlide | null;
+		betweenRaceAssets?: BetweenRaceAssets | null;
+		betweenRaceReplaySeconds?: number;
 		carPreview?: (id?: string) => string;
 		onUndo: () => void;
 		onSetDriverUp: (value: boolean) => void;
@@ -201,7 +205,13 @@
 				<p>{mapStatus[1]}</p>
 			</div>{/if}
 		{#if slideshowActive && betweenRacePack && betweenRaceSlide}
-			<BetweenRaceSlideshow slide={betweenRaceSlide} pack={betweenRacePack} {carPreview} />
+			<BetweenRaceSlideshow
+				slide={betweenRaceSlide}
+				pack={betweenRacePack}
+				assets={betweenRaceAssets}
+				replaySeconds={betweenRaceReplaySeconds}
+				{carPreview}
+			/>
 		{/if}
 	</div>
 </section>

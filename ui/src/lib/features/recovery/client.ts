@@ -187,3 +187,28 @@ export async function ackTrackLearnRevision(revision: number) {
 	const app = await loadApp();
 	await app.AckTrackLearnRevision(revision);
 }
+
+/** Savegame + optional fresh game-art cache for between-race cycle slides. */
+export async function fetchBetweenRaceLoadingAssets(): Promise<{
+	savegameRoot?: string;
+	profileId?: string;
+	screenshots: { kind: string; name: string; dataURL: string }[];
+	collage: { kind: string; name: string; dataURL: string }[];
+	artWall: { kind: string; name: string; dataURL: string }[];
+	gameArt: { kind: string; name: string; dataURL: string }[];
+	gameArtRoot?: string;
+}> {
+	const empty = { screenshots: [], collage: [], artWall: [], gameArt: [] };
+	if (!(await useDesktopBridge())) return empty;
+	const app = await loadApp();
+	const bundle = await app.BetweenRaceLoadingAssets();
+	return {
+		savegameRoot: bundle?.savegameRoot,
+		profileId: bundle?.profileId,
+		screenshots: bundle?.screenshots ?? [],
+		collage: bundle?.collage ?? [],
+		artWall: bundle?.artWall ?? [],
+		gameArt: bundle?.gameArt ?? [],
+		gameArtRoot: bundle?.gameArtRoot,
+	};
+}

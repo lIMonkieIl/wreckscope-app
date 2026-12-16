@@ -1049,6 +1049,97 @@
 										</div>
 									</Accordion.ItemContent>
 								</Accordion.Item>
+								<Accordion.Item
+									value="between-race"
+									class="settings-accordion-item min-w-0 {settingsSecondary ? 'opacity-55' : ''}"
+								>
+									<SettingsSectionHeader>
+										<Accordion.ItemTrigger
+											class="settings-section-hit absolute inset-0 z-0"
+											aria-label="Expand or collapse Between races"
+										></Accordion.ItemTrigger>
+										<span class="relative z-10 pointer-events-none text-sm font-semibold leading-none"
+											>Between races</span
+										>
+										<Accordion.ItemIndicator
+											class="settings-section-chevron relative z-10 ms-auto inline-flex size-7 shrink-0 items-center justify-center pointer-events-none data-[state=open]:[&>svg]:rotate-180"
+											aria-hidden="true"
+										>
+											<svg
+												class="size-4 shrink-0 transition"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="2"
+											>
+												<path d="m6 9 6 6 6-6" />
+											</svg>
+										</Accordion.ItemIndicator>
+									</SettingsSectionHeader>
+									<Accordion.ItemContent class="space-y-3 pt-3">
+										<p class="text-xs text-surface-700-300">
+											Loading-screen timings after a finish. Replay and Results play once, then
+											screenshots / garage wall / art wall / game art cycle when files exist.
+										</p>
+										<div class="grid gap-3 @md:grid-cols-3">
+											<NumberSetting
+												label="Replay length"
+												unit="sec"
+												min={10}
+												max={60}
+												step={1}
+												bind:value={
+													() => liveSettings.betweenRaceReplaySeconds ?? 30,
+													(v: number) => onPatchSettings({ betweenRaceReplaySeconds: v })
+												}
+												help="Last N seconds of race-time replay (10–60)."
+												showReset={(liveSettings.betweenRaceReplaySeconds ?? 30) !==
+													(defaults.betweenRaceReplaySeconds ?? 30)}
+												onReset={() =>
+													onPatchSettings({
+														betweenRaceReplaySeconds: defaults.betweenRaceReplaySeconds ?? 30,
+													})}
+											/>
+											<NumberSetting
+												label="Results card"
+												unit="sec"
+												min={10}
+												max={40}
+												step={1}
+												bind:value={
+													() => liveSettings.betweenRaceResultsSeconds ?? 20,
+													(v: number) => onPatchSettings({ betweenRaceResultsSeconds: v })
+												}
+												help="How long the Results card stays (10–40)."
+												showReset={(liveSettings.betweenRaceResultsSeconds ?? 20) !==
+													(defaults.betweenRaceResultsSeconds ?? 20)}
+												onReset={() =>
+													onPatchSettings({
+														betweenRaceResultsSeconds: defaults.betweenRaceResultsSeconds ?? 20,
+													})}
+											/>
+											<NumberSetting
+												label="Slideshow"
+												unit="sec"
+												min={10}
+												max={60}
+												step={1}
+												bind:value={
+													() => liveSettings.betweenRaceSlideshowSeconds ?? 20,
+													(v: number) => onPatchSettings({ betweenRaceSlideshowSeconds: v })
+												}
+												help="Screenshots, garage wall, art wall, and game art (10–60)."
+												showReset={(liveSettings.betweenRaceSlideshowSeconds ?? 20) !==
+													(defaults.betweenRaceSlideshowSeconds ?? 20)}
+												onReset={() =>
+													onPatchSettings({
+														betweenRaceSlideshowSeconds:
+															defaults.betweenRaceSlideshowSeconds ?? 20,
+													})}
+											/>
+										</div>
+									</Accordion.ItemContent>
+								</Accordion.Item>
 								</Accordion>
 
 						</div>

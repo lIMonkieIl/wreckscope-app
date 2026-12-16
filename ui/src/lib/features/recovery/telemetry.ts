@@ -90,6 +90,12 @@ export interface DetectionSettings {
 	lanEnabled?: boolean;
 	/** Minimise/close → system tray while Device LAN is on (Settings). */
 	hideToTray?: boolean;
+	/** Between-race replay length (seconds, 10–60). */
+	betweenRaceReplaySeconds?: number;
+	/** Between-race Results card length (seconds, 10–40). */
+	betweenRaceResultsSeconds?: number;
+	/** Between-race cycle slide length (seconds, 10–60). */
+	betweenRaceSlideshowSeconds?: number;
 	/** Marked medics (survive quit). */
 	medics?: MedicEntry[];
 }
