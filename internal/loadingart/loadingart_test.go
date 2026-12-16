@@ -1,8 +1,11 @@
 package loadingart
 
 import (
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -18,6 +21,9 @@ func TestSavegameRootFromTelemetry(t *testing.T) {
 }
 
 func TestLoadBundleFromTempSavegame(t *testing.T) {
+	GameArtDirOverride = filepath.Join(t.TempDir(), "no-loading-art")
+	t.Cleanup(func() { GameArtDirOverride = "" })
+
 	base := t.TempDir()
 	sg := filepath.Join(base, "savegame")
 	for _, sub := range []string{"screenshots", "car_icons", "decal_groups"} {
@@ -68,5 +74,73 @@ func TestLoadBundleFromTempSavegame(t *testing.T) {
 	}
 	if len(b.GameArt) != 0 {
 		t.Fatalf("expected empty game art without cache")
+	}
+}
+
+func TestLoadGameArtFromCache(t *testing.T) {
+	root := t.TempDir()
+	GameArtDirOverride = root
+	t.Cleanup(func() { GameArtDirOverride = "" })
+
+	writePNG := func(rel string, w, h int) {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		if err := png.Encode(f, img); err != nil {
+			f.Close()
+			t.Fatal(err)
+		}
+		f.Close()
+	}
+	writePNG("track-thumbnails/gui/image/track/loading_track01.png", 64, 64)
+	writePNG("car-previews/gui/image/car/car01_default.png", 32, 32)
+	writePNG("menu-backgrounds/gui/image/titlescreen.png", 48, 48)
+	writePNG("track-thumbnails/gui/image/track/env_track01_blur.png", 16, 16)
+
+	arts := loadGameArt(root, 12)
+	if len(arts) < 3 {
+		t.Fatalf("game art %d want >= 3", len(arts))
+	}
+	for _, a := range arts {
+		if a.Kind != "gameart" {
+			t.Fatalf("kind %q", a.Kind)
+		}
+		if !strings.HasPrefix(a.DataURL, "data:image/jpeg;base64,") {
+			t.Fatalf("expected jpeg data URL for %s", a.Name)
+		}
+	}
+	// Prefer loading_track over blur env thumb when scoring/picking.
+	names := map[string]bool{}
+	for _, a := range arts {
+		names[filepath.Base(a.Name)] = true
+	}
+	if !names["loading_track01.png"] {
+		t.Fatal("missing preferred loading_track01.png")
+	}
+}
+
+func TestLoadRealLoadingArt(t *testing.T) {
+	root := filepath.Join(os.Getenv("APPDATA"), "WreckScope", "loading-art")
+	st, err := os.Stat(root)
+	if err != nil || !st.IsDir() {
+		t.Skip("no real loading-art cache")
+	}
+	arts := loadGameArt(root, maxGameArtFiles)
+	if len(arts) == 0 {
+		t.Fatal("expected game art from real cache")
+	}
+	total := 0
+	for _, a := range arts {
+		total += len(a.DataURL)
+	}
+	t.Logf("loaded %d game-art images, ~%d KB payload", len(arts), total/1024)
+	if total > 25<<20 {
+		t.Fatalf("payload too large for Wails IPC: %d", total)
 	}
 }
