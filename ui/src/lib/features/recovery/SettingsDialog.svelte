@@ -10,6 +10,10 @@
 	import FieldHelp from '#lib/components/FieldHelp.svelte';
 	import MarkerOptionsPopover from './MarkerOptionsPopover.svelte';
 	import SettingsSectionHeader from '#lib/features/settings/SettingsSectionHeader.svelte';
+	import {
+		countSettingsTryFeatures,
+		settingsTryFeatures,
+	} from '#lib/features/settings/settingsTryFeatures';
 	import MarkersCompositePreview from './MarkersCompositePreview.svelte';
 	import {
 		overlayBackdropMotion,
@@ -137,16 +141,10 @@
 	let drag: { id: number; y: number } | undefined;
 	let suppressClick = false;
 
-	/** New / WIP / Beta (never Dev). Config is no longer marked New. */
-	const tryFeatureCount = $derived.by(() => {
-		let n = 1; // Draw track — WIP
-		n += 1; // Track colour — New
-		n += 1; // Show trails — New
-		n += 1; // Colours section — New
-		n += 1; // Markers section — Beta
-		if (desktopBridge) n += 1; // Hide to tray — New
-		return n;
-	});
+	/** New / WIP / Beta from settingsTryFeatures (never Dev). */
+	const tryFeatureCount = $derived(
+		countSettingsTryFeatures({ desktopBridge }),
+	);
 
 	function formatDataDirBytes(n: number): string {
 		if (!Number.isFinite(n) || n <= 0) return '0 B';
@@ -516,7 +514,7 @@
 											{#if desktopBridge}
 												<SettingSwitch
 													label="Hide to tray with Device view"
-													maturity="new"
+													maturity={settingsTryFeatures.hideToTray}
 													description="Minimise and close keep Device view running in the system tray."
 													checked={!!liveSettings.hideToTray}
 													onChange={(v) => onPatchSettings({ hideToTray: v })}
@@ -570,7 +568,10 @@
 										>
 											<span class="pointer-events-none">Map</span>
 											<span class="relative z-10 pointer-events-auto">
-												<SettingMaturityBadge maturity="wip" variant="tag" />
+												<SettingMaturityBadge
+													maturity={settingsTryFeatures.drawTrack}
+													variant="tag"
+												/>
 											</span>
 										</span>
 										<Accordion.ItemIndicator
@@ -592,7 +593,7 @@
 										<div class="space-y-1">
 											<SettingSwitch
 												label="Draw track"
-												maturity="wip"
+												maturity={settingsTryFeatures.drawTrack}
 												description="Show the learned asphalt on the map. Off clears it."
 												checked={!!liveSettings.drawTrackOutline}
 												onChange={(v) =>
@@ -616,7 +617,7 @@
 													<SettingSwitch
 														nested
 														label="Show learning outline"
-														maturity="wip"
+														maturity={settingsTryFeatures.drawTrack}
 														description="Edge stroke and learn HUD on top of the asphalt fill."
 														checked={!liveSettings.hideLearningOutline}
 														onChange={(v) =>
@@ -650,7 +651,10 @@
 																	<ControlIcon name="reset" />
 																</button>
 															{/if}
-															<SettingMaturityBadge maturity="new" variant="dot" />
+															<SettingMaturityBadge
+																maturity={settingsTryFeatures.trackColour}
+																variant="dot"
+															/>
 														</div>
 														<ThemedColorPicker
 															label="Track colour"
@@ -664,7 +668,7 @@
 											{/if}
 											<SettingSwitch
 												label="Show trails"
-												maturity="new"
+												maturity={settingsTryFeatures.showTrails}
 												description="Car trail polylines on the map."
 												checked={!liveSettings.hideTrails}
 												onChange={(v) => onPatchSettings({ hideTrails: !v })}
@@ -677,7 +681,7 @@
 														<NumberSetting
 															nested
 															label="Opacity"
-															maturity="new"
+															maturity={settingsTryFeatures.showTrails}
 															unit="%"
 															min={5}
 															max={100}
@@ -702,7 +706,7 @@
 														<NumberSetting
 															nested
 															label="Length"
-															maturity="new"
+															maturity={settingsTryFeatures.showTrails}
 															unit="m"
 															min={200}
 															max={4000}
@@ -745,7 +749,10 @@
 										>
 											<span class="pointer-events-none">Markers</span>
 											<span class="relative z-10 pointer-events-auto">
-												<SettingMaturityBadge maturity="beta" variant="tag" />
+												<SettingMaturityBadge
+													maturity={settingsTryFeatures.markers}
+													variant="tag"
+												/>
 											</span>
 										</span>
 										<Accordion.ItemIndicator
@@ -795,7 +802,10 @@
 										>
 											<span class="pointer-events-none">Colours</span>
 											<span class="relative z-10 pointer-events-auto">
-												<SettingMaturityBadge maturity="new" variant="tag" />
+												<SettingMaturityBadge
+													maturity={settingsTryFeatures.colours}
+													variant="tag"
+												/>
 											</span>
 										</span>
 										<Accordion.ItemIndicator
