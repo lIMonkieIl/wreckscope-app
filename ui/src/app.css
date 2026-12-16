@@ -215,12 +215,33 @@ body.map-open {
 }
 .map-surface:not(:fullscreen, .map-expanded) > #map,
 .map-surface:not(:fullscreen, .map-expanded) > .empty,
+.map-surface:not(:fullscreen, .map-expanded) > .between-race-slideshow,
 .map-surface:not(:fullscreen, .map-expanded) > .map-view-strip,
 .map-surface:not(:fullscreen, .map-expanded) > .map-compose,
 .map-surface:not(:fullscreen, .map-expanded) > .map-chrome {
 	grid-row: 1;
 	grid-column: 1;
 	min-height: 0;
+}
+.map-surface > .between-race-slideshow {
+	position: absolute;
+	inset: 0;
+	z-index: 3;
+	pointer-events: none;
+	animation: between-race-fade-in 700ms ease both;
+}
+@keyframes between-race-fade-in {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.map-surface > .between-race-slideshow {
+		animation: none;
+	}
 }
 .map-surface:not(:fullscreen, .map-expanded) > #map {
 	width: 100%;

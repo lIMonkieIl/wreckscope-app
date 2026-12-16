@@ -80,6 +80,35 @@ func TestAlertDoesNotFlickerAfterBriefMovement(t *testing.T) {
 	}
 }
 
+func TestNotePausedPreventsFreezeFalseStuck(t *testing.T) {
+	e := New()
+	now := time.Unix(100, 0)
+	e.UpdateMotion(now, 0, 10, 0, 10, 20)
+	e.UpdateBoard(now, 0, 2, 1, 1, 100)
+	e.mu.Lock()
+	p := e.cars[0]
+	p.hasDriven = true
+	p.Status = 2
+	e.mu.Unlock()
+
+	// Drive then freeze (SP pause): without NotePaused, age grows into caution.
+	frozen := now.Add(2 * time.Second)
+	e.UpdateMotion(frozen, 0, 10, 0, 10, 0)
+	later := frozen.Add(3 * time.Second)
+	e.NotePaused(later)
+	cars := e.Evaluate(later, false)
+	if len(cars) != 1 || cars[0].State == "caution" || cars[0].State == "alert" {
+		t.Fatalf("paused evaluate must suppress stuck; got %+v", cars)
+	}
+
+	// After unpause, clocks were refreshed — not immediately stuck.
+	resume := later.Add(100 * time.Millisecond)
+	cars = e.Evaluate(resume, true)
+	if len(cars) != 1 || cars[0].State == "caution" || cars[0].State == "alert" {
+		t.Fatalf("fresh unpause must not false-fire; got state=%s", cars[0].State)
+	}
+}
+
 func TestInactiveCarsCannotAlert(t *testing.T) {
 	now := time.Unix(100, 0)
 	for _, car := range []Car{{Status: 3, Health: 100}, {Status: 4, Health: 100}, {Status: 7, Health: 100}, {Status: 8, Health: 100}, {Status: 2, Health: 0}} {

@@ -59,10 +59,23 @@
 	import { clock } from './timingDisplay';
 	import { fieldCompletedLaps } from './laps';
 	import {
+		isBetweenRaceMoment,
+		isGamePaused,
+		isSessionCountdown,
+		isSessionPostRace,
+		isSessionPreRace,
+		shouldShowBetweenRaceSlideshow,
+		slideDurationMs,
+		slidesForPack,
+		type BetweenRacePack,
+		type BetweenRaceSlide,
+	} from './betweenRace';
+	import {
 		effectiveMedicSlots,
 		type DashboardView,
 		type DetectionSettings,
 		type DisplayMode,
+		type RaceDetails,
 		type RecoveryCar,
 		type Standing,
 		type TelemetrySnapshot,
@@ -333,6 +346,16 @@
 	let dismissed = $state(new Set<string>());
 	let mapRoot: HTMLDivElement;
 	let map: ReturnType<typeof mountRescueMap> | undefined;
+	/** Last race board held for hub panels between races (feed standings go stale ~2s). */
+	let heldHub = $state<{
+		standings: Standing[];
+		race?: RaceDetails;
+		raceEpoch?: number;
+	} | null>(null);
+	let betweenRacePack = $state<BetweenRacePack | null>(null);
+	let betweenRaceSlide = $state<BetweenRaceSlide | null>(null);
+	/** Stay out of slides through pause even if the race blob ages out. */
+	let pauseHold = $state(false);
 	let compactLayout = $state(false),
 		leaderboardOpen = $state(false),
 		raceDetailsOpen = $state(false);
@@ -488,7 +511,7 @@
 		alert: 'Needs help',
 		out: 'Out of race',
 	};
-	/** Live pose + racing/finished/DNF (2–8); respects show wrecked/finished settings. Matches mapCars. */
+	/** Live pose + racing/finished/DNF (2–8) + lobby/pose for pre-green; matches mapCars. */
 	let visibleCars = $derived(
 		snapshot.cars.filter((c) => {
 			if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) return false;
@@ -499,6 +522,7 @@
 			}
 			if (s === 3) return !liveSettings.hideFinishedRacers;
 			if (s >= 4 && s <= 8) return !liveSettings.hideWreckedCars;
+			if (s === 1 || s === 9) return true;
 			return false;
 		}),
 	);
@@ -524,6 +548,37 @@
 	let race = $derived(snapshot.race);
 	let carsBySlot = $derived(new Map(snapshot.cars.map((car) => [car.slot, car])));
 	let standings = $derived<Standing[]>(snapshot.standings ?? snapshot.cars);
+	/** Hub keeps last-known board between races; live race uses the feed. */
+	let hubStandings = $derived<Standing[]>(
+		standings.length
+			? standings
+			: !snapshot.sessionRacing && heldHub?.standings.length
+				? heldHub.standings
+				: standings,
+	);
+	let hubRace = $derived(
+		race ?? (!snapshot.sessionRacing ? heldHub?.race : undefined),
+	);
+	/** Track/race present — don’t cover the map with the empty prompt pre-green. */
+	let hasMapContext = $derived(
+		!!(
+			snapshot.race ||
+			hubRace ||
+			snapshot.trackLearn?.trackId ||
+			(snapshot.trackLearn?.ribbons?.length ?? 0) > 0
+		),
+	);
+	let slideshowActive = $derived(
+		!pauseHold &&
+			shouldShowBetweenRaceSlideshow(
+				snapshot.sessionRacing,
+				snapshot.connection,
+				snapshot.mode,
+				betweenRacePack,
+				snapshot.race ?? betweenRacePack?.race,
+			) &&
+			!!betweenRaceSlide,
+	);
 	let localCar = $derived(
 		snapshot.localSlot != null ? carsBySlot.get(snapshot.localSlot) : undefined,
 	);
@@ -585,9 +640,9 @@
 		}
 	}
 	/** Completed laps (0 on grid) — not Pino’s 1-based racing lap index. */
-	let currentLap = $derived(fieldCompletedLaps(standings));
+	let currentLap = $derived(fieldCompletedLaps(hubStandings));
 	let fastestDriver = $derived(
-		standings.reduce<Standing | undefined>(
+		hubStandings.reduce<Standing | undefined>(
 			(best, car) =>
 				car.best != null && (best?.best == null || car.best < best.best) ? car : best,
 			undefined,
@@ -606,9 +661,25 @@
 	];
 	const trackStatuses = ['Normal', 'Out of sectors', 'Wrong sector', 'Wrong direction'];
 	let trackImage = $derived.by(() => {
-		const id = snapshot.trackLearn?.previewAssetId || race?.trackId;
+		const id = snapshot.trackLearn?.previewAssetId || hubRace?.trackId || race?.trackId;
 		const file = id ? id + '.png' : '';
 		return file && Object.hasOwn(trackPreviews, file) ? '/track-previews/' + file : '';
+	});
+
+	$effect(() => {
+		if (!slideshowActive || !betweenRacePack || !betweenRaceSlide) return;
+		const pack = betweenRacePack;
+		const slide = betweenRaceSlide;
+		const slides = slidesForPack(pack);
+		if (slides.length < 2) return;
+		const ms = slideDurationMs(slide);
+		const id = setTimeout(() => {
+			const idx = slides.indexOf(slide);
+			const next = slides[(idx + 1) % slides.length] ?? slides[0];
+			betweenRaceSlide = next;
+			map?.setBetweenRaceSlide(next);
+		}, ms);
+		return () => clearTimeout(id);
 	});
 	const modes = ['Banger Race', 'Deathmatch', 'Last Man Standing'];
 	const damageModes = ['Wrecker', 'Normal', 'Realistic'];
@@ -625,12 +696,14 @@
 		[32768, 'Countdown'],
 	] as const;
 	let flags = $derived(
-		race
+		hubRace
 			? [
 					...new Set(
-						marshalFlags.filter(([bit]) => (race?.flags ?? 0) & bit).map(([, label]) => label),
+						marshalFlags
+							.filter(([bit]) => (hubRace?.flags ?? 0) & bit)
+							.map(([, label]) => label),
 					),
-				].join(' · ') || (race.flags === 0 ? 'Clear' : `0x${race.flags.toString(16)}`)
+				].join(' · ') || (hubRace.flags === 0 ? 'Clear' : `0x${hubRace.flags.toString(16)}`)
 			: '—',
 	);
 	let raceState = $derived(
@@ -638,33 +711,37 @@
 			? 'Demo'
 			: snapshot.connection !== 'live'
 				? 'Waiting'
-				: !race
-					? 'Waiting for race data'
-					: race.flags & 4
-						? 'Finished'
-						: race.flags & 49152
-							? 'Countdown'
-							: snapshot.sessionRacing
-								? 'Racing'
-								: race.clock <= 0
-									? 'Lobby'
-									: 'Race clock stopped',
+				: isGamePaused(snapshot.race ?? hubRace)
+					? 'Paused'
+					: !hubRace
+						? 'Waiting for race data'
+						: slideshowActive
+							? 'Next race loading'
+							: hubRace.flags & 4
+								? 'Finished'
+								: isSessionCountdown(snapshot.race ?? hubRace)
+									? 'Countdown'
+									: snapshot.sessionRacing
+										? 'Racing'
+										: hubRace.clock <= 0
+											? 'Lobby'
+											: 'Race clock stopped',
 	);
 	let raceRows = $derived([
-		['Track name', race?.track || '—'],
-		['Track ID', race?.trackId || '—'],
-		['Track distance', race?.distance != null ? race.distance.toFixed(1) + ' m' : '—'],
-		['Laps', (race?.laps ?? 0) > 0 ? race?.laps + ' laps' : '—'],
-		['Mode', modes[race?.mode ?? -1] ?? '—'],
-		['Damage', damageModes[race?.damage ?? -1] ?? '—'],
-		['Timer', race ? (Math.max(0, race.clock) / 1000).toFixed(3) + 's' : '—'],
+		['Track name', hubRace?.track || '—'],
+		['Track ID', hubRace?.trackId || '—'],
+		['Track distance', hubRace?.distance != null ? hubRace.distance.toFixed(1) + ' m' : '—'],
+		['Laps', (hubRace?.laps ?? 0) > 0 ? hubRace?.laps + ' laps' : '—'],
+		['Mode', modes[hubRace?.mode ?? -1] ?? '—'],
+		['Damage', damageModes[hubRace?.damage ?? -1] ?? '—'],
+		['Timer', hubRace ? (Math.max(0, hubRace.clock) / 1000).toFixed(3) + 's' : '—'],
 		[
 			'Best lap',
 			fastestDriver
 				? clock(fastestDriver.best) + (fastestDriver.name ? ' (' + fastestDriver.name + ')' : '')
 				: '—',
 		],
-		['Grid', race?.grid ? `${race.remaining} / ${race.grid} cars` : '—'],
+		['Grid', hubRace?.grid ? `${hubRace.remaining} / ${hubRace.grid} cars` : '—'],
 		['Race status', raceState],
 		['Flags', flags],
 	]);
@@ -733,6 +810,33 @@
 		entry.outcome = 'False alarm';
 	}
 
+	function onBetweenRacePack(pack: BetweenRacePack | null) {
+		if (!pack) {
+			betweenRacePack = null;
+			betweenRaceSlide = null;
+			map?.setBetweenRaceSlide(null);
+			return;
+		}
+		const slides = slidesForPack(pack);
+		if (!slides.length) {
+			betweenRacePack = null;
+			betweenRaceSlide = null;
+			map?.setBetweenRaceSlide(null);
+			return;
+		}
+		betweenRacePack = pack;
+		if (pack.standings.length) {
+			heldHub = {
+				standings: pack.standings,
+				race: pack.race ?? undefined,
+				raceEpoch: pack.raceEpoch,
+			};
+		}
+		const first = slides[0] ?? null;
+		betweenRaceSlide = first;
+		map?.setBetweenRaceSlide(first);
+	}
+
 	function receive(next: TelemetrySnapshot) {
 		streamReady = true;
 		const previousMode = snapshot.mode;
@@ -758,8 +862,32 @@
 		}
 		snapshot = { ...next, mode: feedMode, settings };
 
+		const board = next.standings?.length ? next.standings : next.cars;
+		if (board.length && (next.sessionRacing || !!next.race)) {
+			heldHub = {
+				standings: board.map((s) => ({ ...s })),
+				race: next.race,
+				raceEpoch: next.raceEpoch,
+			};
+		}
+		if (isGamePaused(next.race)) pauseHold = true;
+		else if (
+			next.sessionRacing ||
+			isSessionCountdown(next.race) ||
+			isSessionPreRace(next.race) ||
+			isSessionPostRace(next.race)
+		) {
+			pauseHold = false;
+		}
+		if (betweenRacePack && (pauseHold || !isBetweenRaceMoment(next))) {
+			// Pause / countdown / pre-race / green — never keep slides up.
+			betweenRacePack = null;
+			betweenRaceSlide = null;
+		}
+
 		if (previousMode !== feedMode || next.raceEpoch !== previousEpoch) {
 			followedSlot = null;
+			pauseHold = false;
 		}
 		const nextDriverUp = !!settings.mapDriverUp;
 		if (nextDriverUp !== driverUpMap) {
@@ -805,7 +933,7 @@
 		};
 		syncColorScheme();
 		colorScheme.addEventListener('change', syncColorScheme);
-		map = mountRescueMap(mapRoot, () => (followedSlot = null));
+		map = mountRescueMap(mapRoot, () => (followedSlot = null), onBetweenRacePack);
 		driverUpMap = !!liveSettings.mapDriverUp;
 		map.setDriverUp(driverUpMap);
 		const unsubscribe = subscribeTelemetry(
@@ -1756,7 +1884,10 @@
 				{incidents}
 				{speedUnit}
 				{mapStatus}
-				emptyCars={!visibleCars.length}
+				emptyCars={!visibleCars.length && !slideshowActive && !hasMapContext}
+				betweenRacePack={slideshowActive ? betweenRacePack : null}
+				betweenRaceSlide={slideshowActive ? betweenRaceSlide : null}
+				{carPreview}
 				onUndo={undo}
 				onSetDriverUp={(value) => {
 					map?.setDriverUp(value);
@@ -1778,9 +1909,9 @@
 				{incidentHistory}
 				{speedUnit}
 				{currentLap}
-				raceLaps={race?.laps}
-				raceTrack={race?.track}
-				{standings}
+				raceLaps={hubRace?.laps}
+				raceTrack={hubRace?.track}
+				standings={hubStandings}
 				{followedSlot}
 				localSlot={snapshot.localSlot}
 				{medicSlots}
@@ -1797,15 +1928,15 @@
 				{compactLayout}
 				bind:leaderboardOpen
 				bind:raceDetailsOpen
-				{standings}
+				standings={hubStandings}
 				{carsBySlot}
 				{driverStatuses}
 				{trackStatuses}
-				raceLaps={race?.laps}
+				raceLaps={hubRace?.laps}
 				fastestBest={fastestDriver?.best}
 				{speedUnit}
 				{trackImage}
-				raceTrack={race?.track}
+				raceTrack={hubRace?.track}
 				demoMode={snapshot.mode === 'demo'}
 				{raceState}
 				{raceRows}

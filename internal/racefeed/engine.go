@@ -58,9 +58,10 @@ type Engine struct {
 	localSlot     int
 	localName     string
 	racing        bool
-	mode        string
-	message     string
-	medicsDirty bool // lastSeen (or roster) changed; App persists throttled / on toggle / shutdown
+	paused        bool // GAME_STATUS_PAUSED — suppress stuck classify; keep poses / sessionRacing
+	mode          string
+	message       string
+	medicsDirty   bool // lastSeen (or roster) changed; App persists throttled / on toggle / shutdown
 }
 
 func New() *Engine {
@@ -304,13 +305,16 @@ func (e *Engine) UpdateLocalDriver(slot int, name string) {
 }
 
 // MarkPacket advances clocks and only admits participant data for the same race.
-func (e *Engine) MarkPacket(typ int, racing bool, sessionMS, raceMS int32) bool {
+// paused is GAME_STATUS_PAUSED: session stays "racing" for the live map, but stuck
+// classification is suppressed for the freeze (SP pause freezes all bots).
+func (e *Engine) MarkPacket(typ int, racing bool, paused bool, sessionMS, raceMS int32) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.packetCount++
 	e.packetTypes[typ]++
 	now := e.clock()
 	e.lastPacket = now
+	e.paused = paused
 	if typ == 0 {
 		if !e.mainAt.IsZero() && (int64(sessionMS)+250 < int64(e.sessionMS) || int64(raceMS)+1000 < int64(e.raceMS)) {
 			e.detector.Reset()
@@ -322,9 +326,9 @@ func (e *Engine) MarkPacket(typ int, racing bool, sessionMS, raceMS int32) bool 
 			e.localName = ""
 			// Medics stay keyed by player name across races in this app run.
 		}
-		if e.mainAt.IsZero() || raceMS != e.raceMS {
-			e.clockAt = now
-		}
+		// Always refresh on main — pause freezes raceMS, which used to drop sessionRacing
+		// after 750ms and wrongly kick the between-race slideshow.
+		e.clockAt = now
 		e.mainAt, e.sessionMS, e.raceMS = now, sessionMS, raceMS
 		e.racing = racing && raceMS > 0
 		return true
@@ -358,6 +362,7 @@ func (e *Engine) SetMode(m string) {
 	e.mainAt = time.Time{}
 	e.clockAt = time.Time{}
 	e.racing = false
+	e.paused = false
 	e.raceEpoch++
 	e.localName = ""
 	// Medics persist across live/demo for the app run; remapped by name when participants return.
@@ -368,8 +373,12 @@ func (e *Engine) CarsForTrackLearn() []Car {
 	e.mu.Lock()
 	now := e.clock()
 	racing := e.mode == "demo" || (e.racing && now.Sub(e.clockAt) <= 750*time.Millisecond)
+	paused := e.paused
 	e.mu.Unlock()
-	return e.detector.EvaluateAllCompetitors(now, racing)
+	if paused {
+		e.detector.NotePaused(now)
+	}
+	return e.detector.EvaluateAllCompetitors(now, racing && !paused)
 }
 
 // BoardForTrackLearn returns per-slot telemetry for learn (no HideBots filter).
@@ -437,6 +446,7 @@ func (e *Engine) Snapshot() Snapshot {
 	now := e.clock()
 	e.touchMedicsLastSeenLocked(now)
 	racing := e.mode == "demo" || (e.racing && now.Sub(e.clockAt) <= 750*time.Millisecond)
+	paused := e.paused && e.mode != "demo"
 	lastPacket := ""
 	if !e.lastPacket.IsZero() {
 		lastPacket = e.lastPacket.UTC().Format(time.RFC3339Nano)
@@ -454,7 +464,11 @@ func (e *Engine) Snapshot() Snapshot {
 	} else {
 		s.Connection = "live"
 	}
-	s.Cars = e.detector.Evaluate(now, racing)
+	// Pause: keep SessionRacing/poses for the map; do not classify stuck on frozen bots.
+	if paused {
+		e.detector.NotePaused(now)
+	}
+	s.Cars = e.detector.Evaluate(now, racing && !paused)
 	if now.Sub(e.mainAt) <= 2*time.Second {
 		s.Race = e.raceDetails
 	}

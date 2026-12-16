@@ -17,8 +17,12 @@ func Decode(b []byte, e *racefeed.Engine) bool {
 		return false
 	}
 	h := parseHeader(b)
+	// GAME_STATUS_IN_RACE=32, GAME_STATUS_REPLAY=2. Pause (GAME_STATUS_PAUSED=1) stays "in race"
+	// so the live map keeps last poses — UI gates between-race slides on gameStatus/sessionStatus.
+	// Stuck detection is suppressed separately while paused (SP freeze would false-fire).
 	racing := (h.StatusFlags&32) != 0 && (h.StatusFlags&2) == 0
-	if !e.MarkPacket(typ, racing, h.SessionMS, h.RaceMS) {
+	paused := (h.StatusFlags & 1) != 0
+	if !e.MarkPacket(typ, racing, paused, h.SessionMS, h.RaceMS) {
 		return true // Valid datagram, outside the current main packet's time window.
 	}
 	switch typ {

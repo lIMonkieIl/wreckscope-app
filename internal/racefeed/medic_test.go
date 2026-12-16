@@ -43,13 +43,13 @@ func TestToggleMedicAssignNoCap(t *testing.T) {
 
 func TestToggleMedicPersistsAcrossRaceEpoch(t *testing.T) {
 	e := New()
-	_ = e.MarkPacket(0, true, 1000, 5000)
+	_ = e.MarkPacket(0, true, false, 1000, 5000)
 	e.UpdateInfo(2, "Sideways", "car3", "", false)
 	e.ToggleMedic(2)
 	if got := e.Medics(); !reflect.DeepEqual(got, []int{2}) {
 		t.Fatalf("marked: %v", got)
 	}
-	_ = e.MarkPacket(0, true, 100, 100)
+	_ = e.MarkPacket(0, true, false, 100, 100)
 	if got := e.Medics(); len(got) != 0 {
 		t.Fatalf("no slots until names return: %v", got)
 	}
@@ -117,7 +117,7 @@ func TestAlwaysMedicRemapsWithoutUserRoster(t *testing.T) {
 	}
 	name := AlwaysMedicList[0].Name
 	e := New()
-	_ = e.MarkPacket(0, true, 1000, 5000)
+	_ = e.MarkPacket(0, true, false, 1000, 5000)
 	e.UpdateInfo(5, name, "car1", "", false)
 	if got := e.Medics(); !reflect.DeepEqual(got, []int{5}) {
 		t.Fatalf("built-in slot: %v", got)
@@ -125,7 +125,7 @@ func TestAlwaysMedicRemapsWithoutUserRoster(t *testing.T) {
 	if len(e.Settings().Medics) != 0 {
 		t.Fatalf("must not persist built-in: %+v", e.Settings().Medics)
 	}
-	_ = e.MarkPacket(0, true, 100, 100)
+	_ = e.MarkPacket(0, true, false, 100, 100)
 	if got := e.Medics(); len(got) != 0 {
 		t.Fatalf("no slots until names return: %v", got)
 	}

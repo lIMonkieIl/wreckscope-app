@@ -15,6 +15,25 @@ import {
 import { ackTrackLearnRevision } from '../client';
 import { displaySpeed } from '../speed';
 import {
+	REPLAY_SLIDE_MS,
+	REPLAY_WINDOW_MS,
+	fastestFromStandings,
+	fieldRestFromStandings,
+	isBetweenRaceMoment,
+	isGamePaused,
+	isLiveMapHoldMoment,
+	isSessionCountdown,
+	isSessionPostRace,
+	isSessionPreRace,
+	packHasResultsCard,
+	sampleAtTime,
+	top3FromStandings,
+	type BetweenRacePack,
+	type BetweenRaceSlide,
+	type ReplayCar,
+	type ReplaySample,
+} from '../betweenRace';
+import {
 	effectiveMedicSlots,
 	type RaceDetails,
 	type RecoveryCar,
@@ -38,6 +57,14 @@ import {
 } from './map-markers';
 
 type Point = { x: number; y?: number; z: number };
+
+type PoseBufferSample = ReplaySample & {
+	place: number;
+	name: string;
+	carId?: string;
+	carName?: string;
+	best?: number | null;
+};
 
 /** Survives map remount so omitted ribbon payloads can still paint last-good. */
 type HeldTrackLearn = {
@@ -128,7 +155,11 @@ const wireframes = new Map(
 const fallbackWireframe = makeWireframe([0.95, -0.55, 0.85, 1.32]);
 
 // SVG map renderer + gestures.
-export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
+export function mountRescueMap(
+	root: HTMLElement,
+	onUnfollow: () => void,
+	onBetweenRacePack?: (pack: BetweenRacePack | null) => void,
+) {
 	function element<T extends Element>(id: string): T {
 		const result = root.querySelector<T>(`#${id}`);
 		if (!result) throw new Error(`Rescue map is missing ${id}`);
@@ -310,7 +341,22 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 	const lastRealPose = new Map<number, { x: number; z: number; heading: number }>();
 	const carHeadings = new Map<number, number>(),
 		lapState = new Map<number, { lap: number }>(),
-		lapTrace = new Map<number, Point[]>();
+		lapTrace = new Map<number, Point[]>(),
+		/** Rolling last ~30s of race-time poses for between-race replay. */
+		racePoseBuffer = new Map<number, PoseBufferSample[]>();
+	let lastPoseBufferPush = 0;
+	/** Last live cars — hold on pause / brief feed gaps so the map doesn’t blank. */
+	let heldMapCars: RecoveryCar[] = [];
+	/** Latch: stay out of slides until we leave pause (race blob may age out). */
+	let pauseHold = false;
+	/** Frozen between-race pack; drives slideshow map paint until next race. */
+	let betweenRacePack: BetweenRacePack | null = null;
+	let betweenRaceSlide: BetweenRaceSlide | null = null;
+	let replayRaf: number | null = null;
+	let replayStartedAt = 0;
+	/** When true, mapDraw paints supplied cars/trails without mutating live sample history. */
+	let replayPaint = false;
+	let replayTrailsSeeded = false;
 	/** Sector / finish marks from driven closedLap only (ribbons = road). */
 	let sectorMarks: SectorMark[] = [];
 	let sectorPathKey = '';
@@ -346,6 +392,8 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			}
 			if (s === 3) return !hideFinished;
 			if (s >= 4 && s <= 8) return !hideWrecked;
+			// Pre-green / lobby / pose: keep markers so the map isn’t blank on the grid.
+			if (s === 1 || s === 9) return true;
 			return false;
 		});
 	}
@@ -395,12 +443,144 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 					: c,
 		);
 	}
+	function stopReplayLoop() {
+		if (replayRaf !== null) {
+			cancelAnimationFrame(replayRaf);
+			replayRaf = null;
+		}
+		replayPaint = false;
+	}
+	function clearBetweenRace() {
+		stopReplayLoop();
+		betweenRacePack = null;
+		betweenRaceSlide = null;
+		replayTrailsSeeded = false;
+		onBetweenRacePack?.(null);
+	}
+	function pushRacePoseBuffer(cars: RecoveryCar[]) {
+		const now = performance.now();
+		if (now - lastPoseBufferPush < 80) return;
+		lastPoseBufferPush = now;
+		const cutoff = now - REPLAY_WINDOW_MS;
+		for (const c of cars) {
+			if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) continue;
+			let arr = racePoseBuffer.get(c.slot) || [];
+			arr.push({
+				t: now,
+				x: c.x,
+				y: c.y,
+				z: c.z,
+				heading: carHeadings.get(c.slot) || 0,
+				place: c.place || 0,
+				name: c.name || `Car ${c.slot + 1}`,
+				carId: c.carId,
+				carName: c.carName,
+				best: c.best,
+			});
+			while (arr.length && arr[0].t < cutoff) arr.shift();
+			if (arr.length > 900) arr = arr.slice(arr.length - 900);
+			racePoseBuffer.set(c.slot, arr);
+		}
+	}
+	function freezeBetweenRacePack(snapshot: TelemetrySnapshot): BetweenRacePack | null {
+		const standings = snapshot.standings?.length ? snapshot.standings : snapshot.cars;
+		const now = performance.now();
+		const windowStart = now - REPLAY_WINDOW_MS;
+		const replay: ReplayCar[] = [];
+		let replayDurationMs = 0;
+		for (const [slot, buf] of racePoseBuffer) {
+			const kept = buf.filter((s) => s.t >= windowStart);
+			if (kept.length < 2) continue;
+			// Shared timeline: t=0 is the start of the frozen 30s window for every car.
+			const samples: ReplaySample[] = kept.map((s) => ({
+				t: s.t - windowStart,
+				x: s.x,
+				y: s.y,
+				z: s.z,
+				heading: s.heading,
+			}));
+			const last = kept[kept.length - 1];
+			replayDurationMs = Math.max(replayDurationMs, samples[samples.length - 1].t);
+			replay.push({
+				slot,
+				place: last.place,
+				name: last.name,
+				carId: last.carId,
+				carName: last.carName,
+				best: last.best,
+				samples,
+			});
+		}
+		replay.sort((a, b) => (a.place || 999) - (b.place || 999) || a.slot - b.slot);
+		const top3 = top3FromStandings(standings);
+		const fieldRest = fieldRestFromStandings(standings);
+		const fastest = fastestFromStandings(standings);
+		const pack: BetweenRacePack = {
+			raceEpoch: snapshot.raceEpoch,
+			track: snapshot.race?.track || snapshot.trackLearn?.trackName,
+			trackId: snapshot.race?.trackId || snapshot.trackLearn?.trackId,
+			replay,
+			replayDurationMs: Math.min(REPLAY_WINDOW_MS, Math.max(replayDurationMs, 1)),
+			top3,
+			fieldRest,
+			fastest:
+				fastest != null && fastest.best != null && fastest.best > 0 ? fastest : null,
+			standings: standings.map((s) => ({ ...s })),
+			race: snapshot.race ? { ...snapshot.race } : null,
+		};
+		// Need replay motion and/or a Results card with real lap times.
+		if (!replay.length && !packHasResultsCard(pack)) return null;
+		return pack;
+	}
+	function enterBetweenRace(snapshot: TelemetrySnapshot) {
+		if (!isBetweenRaceMoment(snapshot)) return;
+		const pack = freezeBetweenRacePack(snapshot);
+		if (!pack) return;
+		betweenRacePack = pack;
+		betweenRaceSlide = betweenRaceSlide ?? 'replay';
+		onBetweenRacePack?.(pack);
+		startReplayLoop();
+	}
+	function startReplayLoop() {
+		stopReplayLoop();
+		if (!betweenRacePack) return;
+		replayStartedAt = performance.now();
+		const tick = () => {
+			if (!betweenRacePack || !betweenRaceSlide) return;
+			redrawMap();
+			replayRaf = requestAnimationFrame(tick);
+		};
+		replayRaf = requestAnimationFrame(tick);
+	}
+	function setBetweenRaceSlide(slide: BetweenRaceSlide | null) {
+		betweenRaceSlide = slide;
+		replayTrailsSeeded = false;
+		if (!betweenRacePack || !slide) {
+			stopReplayLoop();
+			redrawMap();
+			return;
+		}
+		if (slide === 'replay') {
+			replayStartedAt = performance.now();
+			if (replayRaf === null) startReplayLoop();
+			else redrawMap();
+			return;
+		}
+		// Podium: one static map frame under the HTML card.
+		stopReplayLoop();
+		redrawMap();
+	}
 	function resetMapHistory() {
 		trackSamples.clear();
 		// Keep learned ribbons + closedLap/finish across race epoch (LearnStoreID).
 		carHeadings.clear();
 		lapState.clear();
 		lapTrace.clear();
+		racePoseBuffer.clear();
+		lastPoseBufferPush = 0;
+		heldMapCars = [];
+		pauseHold = false;
+		clearBetweenRace();
 		// New race → re-arm front-row grid capture (finish/closedLap stay).
 		raceStartAnchor = null;
 		raceStartArmed = true;
@@ -532,13 +712,29 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		closedLap = path;
 		refreshSectorMarks(true);
 	}
+	/** Countdown / pre-race / racing — learn the start grid before green. */
+	function canCaptureRaceStart(): boolean {
+		if (latest?.sessionRacing) return true;
+		if (isSessionCountdown(latest?.race) || isSessionPreRace(latest?.race)) return true;
+		if (latest?.race && (latest.cars?.length ?? 0) > 0 && !isBetweenRaceMoment(latest))
+			return true;
+		return false;
+	}
 	/**
-	 * Race start = front-row grid (place 1–2), nearly stopped at race green.
+	 * Race start = front-row grid (place 1–2), nearly stopped (pre-green or green).
 	 * Hide as soon as the lead completes the first lap (Pino lap 1→2).
 	 */
 	function maybeCaptureRaceStart(cars: RecoveryCar[]) {
-		if (raceStartAnchor || !latest?.sessionRacing || !raceStartArmed) return;
-		const live = racingAliveCars(cars).filter((c) => Number.isFinite(c.place));
+		if (raceStartAnchor || !raceStartArmed || !canCaptureRaceStart()) return;
+		const gridCars = cars.filter(
+			(c) =>
+				Number.isFinite(c.x) &&
+				Number.isFinite(c.z) &&
+				Number.isFinite(c.place) &&
+				c.health !== 0 &&
+				(c.status === 2 || c.status === 1 || c.status === 9),
+		);
+		const live = gridCars.length ? gridCars : racingAliveCars(cars).filter((c) => Number.isFinite(c.place));
 		// Already past first lap — never show START late.
 		if (live.some((c) => (c.lap ?? 0) >= 2)) {
 			raceStartArmed = false;
@@ -778,7 +974,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		setTimeout(runFill, 0);
 	}
 	function updateTrackLearning(c: RecoveryCar) {
-		if (!raceStartArmed && latest?.sessionRacing && !raceStartAnchor) raceStartArmed = true;
+		if (!raceStartArmed && canCaptureRaceStart() && !raceStartAnchor) raceStartArmed = true;
 		if (!Number.isFinite(c.x) || !Number.isFinite(c.z) || !Number.isFinite(c.lap) || c.lap < 1)
 			return;
 		const old = lapState.get(c.slot);
@@ -801,12 +997,163 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		lapState.set(c.slot, { lap: c.lap });
 	}
 
+	function boundsFromHeldBake(): Bounds | null {
+		if (
+			!heldBake ||
+			!Number.isFinite(heldBake.minX) ||
+			!Number.isFinite(heldBake.maxX) ||
+			!Number.isFinite(heldBake.minZ) ||
+			!Number.isFinite(heldBake.maxZ)
+		) {
+			return null;
+		}
+		return {
+			minX: heldBake.minX,
+			maxX: heldBake.maxX,
+			minZ: heldBake.minZ,
+			maxZ: heldBake.maxZ,
+		};
+	}
+	/** Pre-green / empty field: keep asphalt + start mark; don’t wipe the map. */
+	function paintTrackOnlyFrame(): boolean {
+		const bakeBounds = boundsFromHeldBake();
+		if (!trackBounds && bakeBounds) trackBounds = bakeBounds;
+		if (!trackBounds || (!cachedRoadSilhouette && !heldBake)) return false;
+		const { minX, maxX, minZ, maxZ } = trackBounds;
+		const width = mapSVG.clientWidth || 900,
+			height = mapSVG.clientHeight || 560;
+		mapSVG.setAttribute('viewBox', `0 0 ${width} ${height}`);
+		const cx = viewCenter?.x ?? (minX + maxX) / 2;
+		const cz = viewCenter?.z ?? (minZ + maxZ) / 2;
+		const diagonal = Math.hypot(maxX - minX, maxZ - minZ);
+		const edgeRoom = Math.min(88, Math.max(48, Math.min(width, height) * 0.13));
+		const fitScale = Math.min(
+			Math.max(1, width - 2 * edgeRoom) / Math.max(diagonal || maxX - minX, 80),
+			Math.max(1, height - 2 * edgeRoom) / Math.max(diagonal || maxZ - minZ, 80),
+		);
+		const scale = fitScale * zoom;
+		mapProjection = { cx, cz, scale, fitScale, width, height, angle: cameraAngle };
+		const layerXF = `translate(${width / 2} ${height / 2}) rotate(${(cameraAngle * 180) / Math.PI}) scale(${scale}) translate(${-cx} ${-cz})`;
+		const learnLayer = element<SVGGElement>('trackLearnLayer');
+		const path = element<SVGGElement>('pathLayer');
+		const features = element<SVGGElement>('trackFeatureLayer');
+		learnLayer.setAttribute('transform', layerXF);
+		path.setAttribute('transform', layerXF);
+		path.replaceChildren();
+		features.replaceChildren();
+		const wantDraw = !!latest?.settings.drawTrackOutline;
+		const learningOutline = wantDraw && !latest?.settings.hideLearningOutline;
+		const trackRaw = settingsHex(latest?.settings.trackColour, '#9aa8b0e0');
+		const colour = trackRaw ? hexRgb(trackRaw) : 'var(--map-label)';
+		const roadOpacity = trackRaw ? hexAlpha(trackRaw, 0.88) : 0.88;
+		if (wantDraw && cachedRoadSilhouette) {
+			const { fillEl, edgeEl } = ensureRoadPaths(
+				learnLayer,
+				colour,
+				1,
+				learningOutline,
+			);
+			fillEl.setAttribute('fill', colour);
+			fillEl.setAttribute('fill-opacity', '1');
+			if (fillEl.getAttribute('d') !== cachedRoadSilhouette.fill)
+				fillEl.setAttribute('d', cachedRoadSilhouette.fill);
+			if (
+				learningOutline &&
+				edgeEl &&
+				cachedRoadSilhouette.edge &&
+				edgeEl.getAttribute('d') !== cachedRoadSilhouette.edge
+			)
+				edgeEl.setAttribute('d', cachedRoadSilhouette.edge);
+			learnLayer.setAttribute('opacity', String(roadOpacity));
+		} else if (!wantDraw) {
+			clearLearnPaint(learnLayer);
+			learnLayer.removeAttribute('opacity');
+		} else {
+			learnLayer.setAttribute('opacity', String(roadOpacity));
+		}
+		if (wantDraw && !elevated && heldBake && bakeOverlayReady(heldBake, { bakeReady: true })) {
+			ensureBakeOverlay(learnLayer, colour, heldBake);
+		}
+		maybeCaptureRaceStart(presentedCars(latest?.cars || []));
+		refreshSectorMarks();
+		const point = (c: Point): [number, number] => {
+			const [sx, sy] = rotate(c.x - cx, depth(c) - cz, cameraAngle);
+			return [width / 2 + sx * scale, height / 2 + sy * scale];
+		};
+		const startColour = settingsHex(latest?.settings.startColour, '#5ec8ffe6');
+		const finishColour = settingsHex(latest?.settings.finishColour, '#ff6268e6');
+		const sectorColour = settingsHex(latest?.settings.sectorColour, '#9ca6adb3');
+		for (const mark of sectorMarks) {
+			const half = Math.max(3, mark.halfWidth || CLOSED_LAP_TICK_HALF);
+			const tx = Math.sin(mark.heading);
+			const tz = Math.cos(mark.heading);
+			const px = -tz;
+			const pz = tx;
+			const [x1, y1] = point({ x: mark.x - px * half, z: mark.z - pz * half });
+			const [x2, y2] = point({ x: mark.x + px * half, z: mark.z + pz * half });
+			const [fx, fy] = point({ x: mark.x, z: mark.z });
+			const markColour =
+				mark.kind === 'sector'
+					? sectorColour
+					: mark.kind === 'start'
+						? startColour
+						: finishColour;
+			const markRgb = hexRgb(markColour);
+			const markOp = hexAlpha(markColour, 1);
+			const group = node('g', {
+				opacity: markOp,
+				'data-sector-kind': mark.kind,
+			});
+			group.append(
+				node('line', {
+					x1,
+					y1,
+					x2,
+					y2,
+					stroke: 'var(--map-canvas)',
+					'stroke-width': 5,
+					'stroke-linecap': 'round',
+				}),
+			);
+			group.append(
+				node('line', {
+					x1,
+					y1,
+					x2,
+					y2,
+					stroke: markRgb,
+					'stroke-width': 2.5,
+					'stroke-linecap': 'round',
+				}),
+			);
+			group.append(
+				node(
+					'text',
+					{
+						x: fx + 12,
+						y: fy - 8,
+						fill: markRgb,
+						'font-size': 11,
+						'font-weight': 'bold',
+						stroke: 'var(--map-canvas)',
+						'stroke-width': 3,
+						'paint-order': 'stroke',
+					},
+					mark.label,
+				),
+			);
+			features.append(group);
+		}
+		ensureMapPaintOrder();
+		return true;
+	}
 	function mapDraw(cars: RecoveryCar[]) {
 		const path = element<SVGGElement>('pathLayer'),
 			markers = element<SVGGElement>('carLayer');
 		markers.replaceChildren();
 		if (!cars.length) {
 			path.replaceChildren();
+			if (paintTrackOnlyFrame()) return;
 			element<SVGGElement>('trackFeatureLayer').replaceChildren();
 			mapProjection = null;
 			lastTrackRender = 0;
@@ -820,36 +1167,41 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 				? trailLenRaw
 				: 500;
 		const trailSampleCap = Math.max(80, Math.min(2500, Math.round(trailLengthM / 1.8)));
-		for (const c of cars) {
-			if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) continue;
-			let h = trackSamples.get(c.slot) || [];
-			const last = h[h.length - 1];
-			if (last) {
-				const dx = c.x - last.x,
-					dz = c.z - last.z;
-				if (Math.hypot(dx, dz) > 0.7) carHeadings.set(c.slot, (Math.atan2(dx, dz) * 180) / Math.PI);
+		if (!replayPaint) {
+			for (const c of cars) {
+				if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) continue;
+				let h = trackSamples.get(c.slot) || [];
+				const last = h[h.length - 1];
+				if (last) {
+					const dx = c.x - last.x,
+						dz = c.z - last.z;
+					if (Math.hypot(dx, dz) > 0.7)
+						carHeadings.set(c.slot, (Math.atan2(dx, dz) * 180) / Math.PI);
+				}
+				if (!last || Math.hypot(c.x - last.x, c.z - last.z) > 1.8) {
+					h.push({ x: c.x, y: c.y, z: c.z });
+				}
+				if (h.length > trailSampleCap) h = h.slice(h.length - trailSampleCap);
+				trackSamples.set(c.slot, h);
+				if (c.orientation) {
+					const [qx, qy, qz, qw] = c.orientation;
+					const forwardX = 2 * (qx * qz + qw * qy);
+					const forwardZ = 1 - 2 * (qx * qx + qy * qy);
+					const forwardY = 2 * (qy * qz - qw * qx);
+					if (Math.hypot(forwardX, forwardZ) > 0.1)
+						carHeadings.set(
+							c.slot,
+							(Math.atan2(forwardX, -depth({ x: forwardX, y: forwardY, z: forwardZ })) *
+								180) /
+								Math.PI,
+						);
+				}
+				updateTrackLearning(c);
 			}
-			if (!last || Math.hypot(c.x - last.x, c.z - last.z) > 1.8) {
-				h.push({ x: c.x, y: c.y, z: c.z });
-			}
-			if (h.length > trailSampleCap) h = h.slice(h.length - trailSampleCap);
-			trackSamples.set(c.slot, h);
-			if (c.orientation) {
-				const [qx, qy, qz, qw] = c.orientation;
-				const forwardX = 2 * (qx * qz + qw * qy);
-				const forwardZ = 1 - 2 * (qx * qx + qy * qy);
-				const forwardY = 2 * (qy * qz - qw * qx);
-				if (Math.hypot(forwardX, forwardZ) > 0.1)
-					carHeadings.set(
-						c.slot,
-						(Math.atan2(forwardX, -depth({ x: forwardX, y: forwardY, z: forwardZ })) * 180) /
-							Math.PI,
-					);
-			}
-			updateTrackLearning(c);
+			if (latest?.sessionRacing || canCaptureRaceStart()) pushRacePoseBuffer(cars);
+			maybeCaptureRaceStart(cars);
+			maybeClearRaceStart(cars);
 		}
-		maybeCaptureRaceStart(cars);
-		maybeClearRaceStart(cars);
 		const all = [...trackSamples.values()].flat();
 		if (!all.length) return;
 		const hasAlert = cars.some((c) => c.state === 'alert');
@@ -1466,8 +1818,88 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		ensureMapPaintOrder();
 	}
 
+	function slideshowCars(playheadMs: number): RecoveryCar[] {
+		const pack = betweenRacePack;
+		if (!pack?.replay.length) return [];
+		const t =
+			betweenRaceSlide === 'podium'
+				? pack.replayDurationMs
+				: Math.min(playheadMs, pack.replayDurationMs);
+		const cars: RecoveryCar[] = [];
+		for (const car of pack.replay) {
+			if (car.samples.length < 1) continue;
+			const pose = sampleAtTime(car.samples, t);
+			if (!pose) continue;
+			carHeadings.set(car.slot, pose.heading);
+			lastRealPose.set(car.slot, { x: pose.x, z: pose.z, heading: pose.heading });
+			cars.push({
+				slot: car.slot,
+				name: car.name,
+				carId: car.carId,
+				carName: car.carName,
+				place: car.place,
+				status: 2,
+				health: 100,
+				lap: 1,
+				x: pose.x,
+				y: pose.y,
+				z: pose.z,
+				speed: 0,
+				tilt: 0,
+				state: 'moving',
+				reason: '',
+				stopped: 0,
+				updated: '',
+				best: car.best ?? undefined,
+			});
+		}
+		return cars;
+	}
+	/** Trails grow with the playhead during replay; full window on podium. */
+	function seedReplayTrails(playheadMs: number, force = false) {
+		const pack = betweenRacePack;
+		if (!pack) return;
+		const t =
+			betweenRaceSlide === 'podium'
+				? pack.replayDurationMs
+				: Math.min(playheadMs, pack.replayDurationMs);
+		// Rebuild each frame during replay so the trail follows the playhead.
+		if (betweenRaceSlide === 'replay' || force || !replayTrailsSeeded) {
+			trackSamples.clear();
+			for (const car of pack.replay) {
+				const pts: Point[] = [];
+				for (const s of car.samples) {
+					if (s.t > t) break;
+					pts.push({ x: s.x, y: s.y, z: s.z });
+				}
+				if (pts.length >= 2) trackSamples.set(car.slot, pts);
+			}
+			lastTrackRender = 0;
+			replayTrailsSeeded = betweenRaceSlide !== 'replay';
+		}
+	}
 	function redrawMap() {
-		mapDraw(presentedCars(latest?.cars || []));
+		if (betweenRacePack && betweenRaceSlide) {
+			const elapsed = performance.now() - replayStartedAt;
+			const playheadMs =
+				betweenRaceSlide === 'replay' ? elapsed % REPLAY_SLIDE_MS : betweenRacePack.replayDurationMs;
+			seedReplayTrails(playheadMs);
+			replayPaint = true;
+			try {
+				mapDraw(slideshowCars(playheadMs));
+			} finally {
+				replayPaint = false;
+			}
+			return;
+		}
+		replayTrailsSeeded = false;
+		const live = presentedCars(latest?.cars || []);
+		if (live.length) heldMapCars = live.map((c) => ({ ...c }));
+		const hold =
+			!live.length &&
+			heldMapCars.length > 0 &&
+			(isGamePaused(latest?.race) || isLiveMapHoldMoment(latest || {}));
+		mapDraw(hold ? heldMapCars : live);
 	}
 	function updateZoomControls(value: number) {
 		zoom = value;
@@ -1690,6 +2122,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 	return {
 		update(snapshot: TelemetrySnapshot, dismissed: ReadonlySet<string>, unit: SpeedUnit = 'km/h') {
 			speedUnit = unit;
+			const wasRacing = !!latest?.sessionRacing;
 			if (latest && (latest.mode !== snapshot.mode || latest.raceEpoch !== snapshot.raceEpoch))
 				resetMapHistory();
 			if (
@@ -1848,7 +2281,40 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			);
 			hydrateSectorsFromLearn(learn);
 			refreshSectorMarks();
-			redrawMap();
+			const nowRacing = !!snapshot.sessionRacing;
+			if (isGamePaused(snapshot.race)) pauseHold = true;
+			else if (
+				nowRacing ||
+				isSessionCountdown(snapshot.race) ||
+				isSessionPreRace(snapshot.race) ||
+				isSessionPostRace(snapshot.race)
+			) {
+				pauseHold = false;
+			}
+			const allowSlides = !pauseHold && isBetweenRaceMoment(snapshot);
+			if (betweenRacePack && !allowSlides) {
+				// Pause / countdown / pre-race / green — never keep slides up.
+				clearBetweenRace();
+			} else if (nowRacing && betweenRacePack && !isSessionPostRace(snapshot.race)) {
+				clearBetweenRace();
+			} else if (
+				allowSlides &&
+				!betweenRacePack &&
+				(snapshot.connection === 'live' ||
+					snapshot.connection === 'stale' ||
+					snapshot.mode === 'demo') &&
+				(wasRacing ||
+					racePoseBuffer.size > 0 ||
+					isSessionPostRace(snapshot.race))
+			) {
+				enterBetweenRace(snapshot);
+			}
+			// Live snapshots keep driving paint; slideshow uses its own rAF.
+			if (!betweenRacePack || !betweenRaceSlide) redrawMap();
+		},
+		setBetweenRaceSlide,
+		getBetweenRacePack() {
+			return betweenRacePack;
 		},
 		follow(slot: number | null) {
 			followedSlot = slot;
@@ -1896,6 +2362,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			redrawMap();
 		},
 		destroy() {
+			stopReplayLoop();
 			if (cameraFrame !== null) cancelAnimationFrame(cameraFrame);
 			listeners.abort();
 			observer.disconnect();

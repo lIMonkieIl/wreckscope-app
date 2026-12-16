@@ -1,6 +1,8 @@
 <script lang="ts">
 	import ControlIcon from '#lib/components/ControlIcon.svelte';
+	import BetweenRaceSlideshow from '../BetweenRaceSlideshow.svelte';
 	import Incident from '../Incident.svelte';
+	import type { BetweenRacePack, BetweenRaceSlide } from '../betweenRace';
 	import type { RecoveryCar, SpeedUnit } from '../telemetry';
 
 	let {
@@ -17,6 +19,9 @@
 		speedUnit,
 		mapStatus,
 		emptyCars,
+		betweenRacePack = null,
+		betweenRaceSlide = null,
+		carPreview = () => '',
 		onUndo,
 		onSetDriverUp,
 		onSetElevated,
@@ -41,6 +46,9 @@
 		speedUnit: SpeedUnit;
 		mapStatus: string[];
 		emptyCars: boolean;
+		betweenRacePack?: BetweenRacePack | null;
+		betweenRaceSlide?: BetweenRaceSlide | null;
+		carPreview?: (id?: string) => string;
 		onUndo: () => void;
 		onSetDriverUp: (value: boolean) => void;
 		onSetElevated: (value: boolean) => void;
@@ -52,6 +60,8 @@
 		onDockLostCapture: () => void;
 		onDockKeyDown: (event: KeyboardEvent) => void;
 	} = $props();
+
+	let slideshowActive = $derived(!!betweenRacePack && !!betweenRaceSlide);
 </script>
 
 <section class="race-panel card track-panel" aria-label="Track map">
@@ -186,9 +196,12 @@
 				{/each}
 			</aside>
 		{/if}
-		{#if emptyCars}<div class="empty" role="status">
+		{#if emptyCars && !slideshowActive}<div class="empty" role="status">
 				<h3>{mapStatus[0]}</h3>
 				<p>{mapStatus[1]}</p>
 			</div>{/if}
+		{#if slideshowActive && betweenRacePack && betweenRaceSlide}
+			<BetweenRaceSlideshow slide={betweenRaceSlide} pack={betweenRacePack} {carPreview} />
+		{/if}
 	</div>
 </section>

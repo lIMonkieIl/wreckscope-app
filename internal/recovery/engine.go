@@ -418,6 +418,33 @@ func classifyPersistent(p *tracked, now time.Time, s Settings, racing bool) (str
 	return state, age, reason, conf, score
 }
 
+// NotePaused refreshes motion clocks while the game is paused so freeze time
+// does not accumulate as "stopped" for stuck detection. Poses stay as-is.
+// Call before Evaluate(..., racing=false) during GAME_PAUSED; detection itself
+// stays enabled and resumes normally after unpause.
+func (e *Engine) NotePaused(now time.Time) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, p := range e.cars {
+		if p.Updated.IsZero() {
+			continue
+		}
+		p.lastMove = now
+		p.lastPosition = sample{at: now, x: p.X, z: p.Z}
+		p.samples = []sample{{at: now, x: p.X, z: p.Z}}
+		if !p.slowSince.IsZero() {
+			p.slowSince = now
+		}
+		if !p.invertedSince.IsZero() {
+			p.invertedSince = now
+		}
+		if !p.tiltSince.IsZero() {
+			p.tiltSince = now
+		}
+		p.Updated = now
+	}
+}
+
 // Evaluate returns an ordered car snapshot. Call on packets and as time advances.
 // Honours HideBots (UI roster). Track learn must use EvaluateAllCompetitors instead.
 func (e *Engine) Evaluate(now time.Time, racing bool) []Car {
