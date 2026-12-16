@@ -41,7 +41,7 @@
 	const trailOpacity = $derived(
 		(normalizeMarkerOpacityPct(
 			liveSettings.trailOpacityPct ?? defaults.trailOpacityPct,
-			defaults.trailOpacityPct ?? 100,
+			defaults.trailOpacityPct ?? 70,
 		) /
 			100) *
 			0.9,

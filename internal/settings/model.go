@@ -26,12 +26,13 @@ type Settings struct {
 	// HideTrails: when true, car trail polylines are not drawn on the map.
 	// Omitted/false = show trails (legacy default).
 	HideTrails bool `json:"hideTrails,omitempty"`
-	// TrailOpacityPct: nested under Show trails. 1–100; 0/omitted → 100 (legacy).
+	// TrailOpacityPct: nested under Show trails. 1–100; 0/omitted → 70.
 	TrailOpacityPct int `json:"trailOpacityPct,omitempty"`
 	// TrailLengthM: nested under Show trails. Metres of trail retained per car.
-	// 0/omitted → 800 (longer than the old hard 220-sample ~400 m cap).
+	// 0/omitted → 500.
 	TrailLengthM int `json:"trailLengthM,omitempty"`
 	// TrackColour: CSS colour for the learned fill (#RRGGBB or #RRGGBBAA).
+	// Empty/omitted → #9aa8b0e0.
 	TrackColour string `json:"trackColour,omitempty"`
 	// FieldColour: map paint for race places 4+ (1–3 are fixed).
 	FieldColour string `json:"fieldColour,omitempty"`
@@ -105,8 +106,9 @@ func Default() Settings {
 		MedicMarkerSizePct:    100,
 		RacerOverlaySizePct:   100,
 		MedicOverlaySizePct:   100,
-		TrailOpacityPct:       100,
-		TrailLengthM:          800,
+		TrackColour:           "#9aa8b0e0",
+		TrailOpacityPct:       70,
+		TrailLengthM:          500,
 		SpeedUnit:             "km/h",
 		Theme:                 "wreckscope",
 		Mode:                  "system",
@@ -134,6 +136,7 @@ func Normalize(s, fallback Settings) Settings {
 	s.SectorColour = normalizeColour(s.SectorColour, fallback.SectorColour, "#9ca6adb3")
 	s.FinishColour = normalizeColour(s.FinishColour, fallback.FinishColour, "#ff6268e6")
 	s.StartColour = normalizeColour(s.StartColour, fallback.StartColour, "#5ec8ffe6")
+	s.TrackColour = normalizeColour(s.TrackColour, fallback.TrackColour, "#9aa8b0e0")
 	s.RacerMarkerStyle = normalizeMarkerStyle(s.RacerMarkerStyle, fallback.RacerMarkerStyle, "b")
 	s.MedicMarkerStyle = normalizeMarkerStyle(s.MedicMarkerStyle, fallback.MedicMarkerStyle, "a")
 	s.RacerMarkerOpacityPct = normalizeTrailOpacityPct(s.RacerMarkerOpacityPct, fallback.RacerMarkerOpacityPct, 100)
@@ -146,8 +149,8 @@ func Normalize(s, fallback Settings) Settings {
 	s.RacerOverlayOffsetN = normalizeMarkerOverlayOffset(s.RacerOverlayOffsetN, fallback.RacerOverlayOffsetN)
 	s.MedicOverlayOffsetE = normalizeMarkerOverlayOffset(s.MedicOverlayOffsetE, fallback.MedicOverlayOffsetE)
 	s.MedicOverlayOffsetN = normalizeMarkerOverlayOffset(s.MedicOverlayOffsetN, fallback.MedicOverlayOffsetN)
-	s.TrailOpacityPct = normalizeTrailOpacityPct(s.TrailOpacityPct, fallback.TrailOpacityPct, 100)
-	s.TrailLengthM = normalizeTrailLengthM(s.TrailLengthM, fallback.TrailLengthM, 800)
+	s.TrailOpacityPct = normalizeTrailOpacityPct(s.TrailOpacityPct, fallback.TrailOpacityPct, 70)
+	s.TrailLengthM = normalizeTrailLengthM(s.TrailLengthM, fallback.TrailLengthM, 500)
 	s.Medics = normalizeMedics(s.Medics)
 	return s
 }

@@ -42,18 +42,19 @@ export interface Settings {
     "hideTrails"?: boolean;
 
     /**
-     * TrailOpacityPct: nested under Show trails. 1–100; 0/omitted → 100 (legacy).
+     * TrailOpacityPct: nested under Show trails. 1–100; 0/omitted → 70.
      */
     "trailOpacityPct"?: number;
 
     /**
      * TrailLengthM: nested under Show trails. Metres of trail retained per car.
-     * 0/omitted → 800 (longer than the old hard 220-sample ~400 m cap).
+     * 0/omitted → 500.
      */
     "trailLengthM"?: number;
 
     /**
      * TrackColour: CSS colour for the learned fill (#RRGGBB or #RRGGBBAA).
+     * Empty/omitted → #9aa8b0e0.
      */
     "trackColour"?: string;
 

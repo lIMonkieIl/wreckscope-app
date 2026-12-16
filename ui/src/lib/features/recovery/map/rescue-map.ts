@@ -767,7 +767,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		const trailLengthM =
 			Number.isFinite(trailLenRaw) && trailLenRaw >= 200 && trailLenRaw <= 4000
 				? trailLenRaw
-				: 800;
+				: 500;
 		const trailSampleCap = Math.max(80, Math.min(2500, Math.round(trailLengthM / 1.8)));
 		for (const c of cars) {
 			if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) continue;
@@ -893,7 +893,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		const trailPct =
 			Number.isFinite(trailPctRaw) && trailPctRaw >= 1 && trailPctRaw <= 100
 				? trailPctRaw / 100
-				: 1;
+				: 0.7;
 		const trailLayerOp = hasAlert ? 0.55 : 1;
 		path.setAttribute('opacity', String(trailLayerOp));
 		const placeBySlot = new Map<number, number>();
@@ -904,7 +904,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		// Phase E: bake under solid SVG fill. Track alpha goes on the whole learn
 		// layer so fill + bake fade together — never translucent fill over bake
 		// (that made stamp/bake edges look brushy/frayed).
-		const trackRaw = settingsHex(latest?.settings.trackColour, '');
+		const trackRaw = settingsHex(latest?.settings.trackColour, '#9aa8b0e0');
 		const colour = trackRaw ? hexRgb(trackRaw) : 'var(--map-label)';
 		const roadOpacity = trackRaw ? hexAlpha(trackRaw, 0.88) : 0.88;
 		if (wantDraw && cachedRoadSilhouette) {
@@ -1606,10 +1606,10 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 				Boolean(latest?.settings.hideLearningOutline) !==
 					Boolean(snapshot.settings.hideLearningOutline) ||
 				Boolean(latest?.settings.hideTrails) !== Boolean(snapshot.settings.hideTrails) ||
-				Number(latest?.settings.trailOpacityPct ?? 100) !==
-					Number(snapshot.settings.trailOpacityPct ?? 100) ||
-				Number(latest?.settings.trailLengthM ?? 800) !==
-					Number(snapshot.settings.trailLengthM ?? 800) ||
+				Number(latest?.settings.trailOpacityPct ?? 70) !==
+					Number(snapshot.settings.trailOpacityPct ?? 70) ||
+				Number(latest?.settings.trailLengthM ?? 500) !==
+					Number(snapshot.settings.trailLengthM ?? 500) ||
 				(latest?.settings.trackColour || '') !== (snapshot.settings.trackColour || '') ||
 				(latest?.settings.fieldColour || '') !== (snapshot.settings.fieldColour || '') ||
 				(latest?.settings.medicColour || '') !== (snapshot.settings.medicColour || '') ||

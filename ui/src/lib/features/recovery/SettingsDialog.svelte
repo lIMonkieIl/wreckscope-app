@@ -633,13 +633,19 @@
 																class="truncate text-xs leading-none font-medium text-surface-700-200"
 																>Track colour</span
 															>
-															{#if (liveSettings.trackColour || '').trim()}
+															{#if colourDirty(
+																liveSettings.trackColour,
+																defaults.trackColour || '#9aa8b0e0',
+															)}
 																<button
 																	type="button"
 																	class="btn-icon preset-ghost size-5 shrink-0"
 																	aria-label="Reset track colour"
 																	title="Reset track colour"
-																	onclick={() => onPatchSettings({ trackColour: '' })}
+																	onclick={() =>
+																		onPatchSettings({
+																			trackColour: defaults.trackColour,
+																		})}
 																>
 																	<ControlIcon name="reset" />
 																</button>
@@ -679,18 +685,18 @@
 																() =>
 																	liveSettings.trailOpacityPct ??
 																	defaults.trailOpacityPct ??
-																	100,
+																	70,
 																(v: number) => onPatchSettings({ trailOpacityPct: v })
 															}
 															help="How strong car trails paint."
 															showReset={
 																(liveSettings.trailOpacityPct ??
 																	defaults.trailOpacityPct ??
-																	100) !== (defaults.trailOpacityPct ?? 100)
+																	70) !== (defaults.trailOpacityPct ?? 70)
 															}
 															onReset={() =>
 																onPatchSettings({
-																	trailOpacityPct: defaults.trailOpacityPct ?? 100,
+																	trailOpacityPct: defaults.trailOpacityPct ?? 70,
 																})}
 														/>
 														<NumberSetting
@@ -705,18 +711,18 @@
 																() =>
 																	liveSettings.trailLengthM ??
 																	defaults.trailLengthM ??
-																	800,
+																	500,
 																(v: number) => onPatchSettings({ trailLengthM: v })
 															}
 															help="Trail length behind each car (metres)."
 															showReset={
 																(liveSettings.trailLengthM ??
 																	defaults.trailLengthM ??
-																	800) !== (defaults.trailLengthM ?? 800)
+																	500) !== (defaults.trailLengthM ?? 500)
 															}
 															onReset={() =>
 																onPatchSettings({
-																	trailLengthM: defaults.trailLengthM ?? 800,
+																	trailLengthM: defaults.trailLengthM ?? 500,
 																})}
 														/>
 													</div>

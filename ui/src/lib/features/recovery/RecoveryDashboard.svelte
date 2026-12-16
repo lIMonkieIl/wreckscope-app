@@ -79,9 +79,9 @@
 		drawTrackOutline: false,
 		hideLearningOutline: false,
 		hideTrails: false,
-		trailOpacityPct: 100,
-		trailLengthM: 800,
-		trackColour: '',
+		trailOpacityPct: 70,
+		trailLengthM: 500,
+		trackColour: '#9aa8b0e0',
 		fieldColour: '#45d4ac',
 		medicColour: '#4fd1c5',
 		urgentColour: '#f85e63',
@@ -148,6 +148,7 @@
 			sectorColour: settings.sectorColour || defaults.sectorColour,
 			finishColour: settings.finishColour || defaults.finishColour,
 			startColour: settings.startColour || defaults.startColour,
+			trackColour: settings.trackColour || defaults.trackColour,
 			racerMarkerStyle: settings.racerMarkerStyle || defaults.racerMarkerStyle,
 			medicMarkerStyle: settings.medicMarkerStyle || defaults.medicMarkerStyle,
 			racerMarkerOpacityPct: normalizeMarkerOpacityPct(
@@ -203,20 +204,20 @@
 		};
 	}
 
-	function normalizeTrailOpacityPct(value: number | undefined, fallback = 100) {
+	function normalizeTrailOpacityPct(value: number | undefined, fallback = 70) {
 		const n = Math.round(Number(value));
 		if (Number.isFinite(n) && n >= 1 && n <= 100) return n;
 		const f = Math.round(Number(fallback));
 		if (Number.isFinite(f) && f >= 1 && f <= 100) return f;
-		return 100;
+		return 70;
 	}
 
-	function normalizeTrailLengthM(value: number | undefined, fallback = 800) {
+	function normalizeTrailLengthM(value: number | undefined, fallback = 500) {
 		const n = Math.round(Number(value));
 		if (Number.isFinite(n) && n >= 200 && n <= 4000) return n;
 		const f = Math.round(Number(fallback));
 		if (Number.isFinite(f) && f >= 200 && f <= 4000) return f;
-		return 800;
+		return 500;
 	}
 
 	function normalizeMarkerOpacityPct(value: number | undefined, fallback = 100) {
@@ -1136,7 +1137,7 @@
 			hideTrails: false,
 			trailOpacityPct: defaults.trailOpacityPct,
 			trailLengthM: defaults.trailLengthM,
-			trackColour: '',
+			trackColour: defaults.trackColour,
 			fieldColour: defaults.fieldColour,
 			medicColour: defaults.medicColour,
 			urgentColour: defaults.urgentColour,

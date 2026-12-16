@@ -54,6 +54,24 @@ func TestLoadDropsLegacyLayoutField(t *testing.T) {
 	}
 }
 
+func TestDefaultTrailAndTrackColour(t *testing.T) {
+	t.Parallel()
+	d := Default()
+	if d.DrawTrackOutline {
+		t.Fatal("DrawTrackOutline default must stay false (WIP)")
+	}
+	if d.TrailOpacityPct != 70 || d.TrailLengthM != 500 {
+		t.Fatalf("trail defaults = %d%% / %dm, want 70 / 500", d.TrailOpacityPct, d.TrailLengthM)
+	}
+	if d.TrackColour != "#9aa8b0e0" {
+		t.Fatalf("TrackColour = %q, want #9aa8b0e0", d.TrackColour)
+	}
+	legacy := Normalize(Settings{}, Default())
+	if legacy.TrailOpacityPct != 70 || legacy.TrailLengthM != 500 || legacy.TrackColour != "#9aa8b0e0" {
+		t.Fatalf("Normalize empty = trail %d/%d colour %q", legacy.TrailOpacityPct, legacy.TrailLengthM, legacy.TrackColour)
+	}
+}
+
 func TestMedicColourRoundTrip(t *testing.T) {
 	t.Parallel()
 	const want = "#ff6644ff"
