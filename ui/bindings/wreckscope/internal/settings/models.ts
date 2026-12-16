@@ -24,12 +24,97 @@ export interface Medic {
  * SetupCompleted is first-run only, not "telemetry already enabled".
  */
 export interface Settings {
+    /**
+     * DrawTrackOutline: master "Draw track". When false, learn layer is cleared.
+     */
     "drawTrackOutline": boolean;
 
     /**
-     * TrackColour: CSS colour for the learned outline (empty = map label token).
+     * HideLearningOutline: nested under Draw track. False (default) = show learning outline
+     * (edge + learn HUD) when Draw track is on. Omitted/false keeps outline on for legacy JSON.
+     */
+    "hideLearningOutline"?: boolean;
+
+    /**
+     * HideTrails: when true, car trail polylines are not drawn on the map.
+     * Omitted/false = show trails (legacy default).
+     */
+    "hideTrails"?: boolean;
+
+    /**
+     * TrailOpacityPct: nested under Show trails. 1–100; 0/omitted → 100 (legacy).
+     */
+    "trailOpacityPct"?: number;
+
+    /**
+     * TrailLengthM: nested under Show trails. Metres of trail retained per car.
+     * 0/omitted → 800 (longer than the old hard 220-sample ~400 m cap).
+     */
+    "trailLengthM"?: number;
+
+    /**
+     * TrackColour: CSS colour for the learned fill (#RRGGBB or #RRGGBBAA).
      */
     "trackColour"?: string;
+
+    /**
+     * FieldColour: map paint for race places 4+ (1–3 are fixed).
+     */
+    "fieldColour"?: string;
+
+    /**
+     * MedicColour: map paint for other medics (Settings Colours + previews).
+     */
+    "medicColour"?: string;
+
+    /**
+     * UrgentColour / WarningColour: map alert + caution paints.
+     */
+    "urgentColour"?: string;
+    "warningColour"?: string;
+
+    /**
+     * Sector / finish / start marker colours (#RRGGBB or #RRGGBBAA; alpha replaces opacity %).
+     */
+    "sectorColour"?: string;
+    "finishColour"?: string;
+    "startColour"?: string;
+
+    /**
+     * RacerMarkerStyle / MedicMarkerStyle: SVG stem under ui/static/markers/{racer,medic}/ (legacy g–l → a–f).
+     */
+    "racerMarkerStyle"?: string;
+    "medicMarkerStyle"?: string;
+
+    /**
+     * Racer/Medic marker opacity (5–100) and size (50–160). 0/omitted → 100.
+     */
+    "racerMarkerOpacityPct"?: number;
+    "racerMarkerSizePct"?: number;
+    "medicMarkerOpacityPct"?: number;
+    "medicMarkerSizePct"?: number;
+
+    /**
+     * MarkerHideOutline: hide icon body stroke (omitempty = outline on).
+     */
+    "racerMarkerHideOutline"?: boolean;
+    "medicMarkerHideOutline"?: boolean;
+
+    /**
+     * Overlay = place # (racer) / medic cross. Size % is extra to icon scale (lives in same transform).
+     * OffsetE +east, OffsetN +north (SVG y flipped). HideOutline omitempty = outline on by default.
+     * OverlayHide omitempty = show number/cross by default.
+     */
+    "racerOverlaySizePct"?: number;
+    "racerOverlayOffsetE"?: number;
+    "racerOverlayOffsetN"?: number;
+    "racerOverlayHideOutline"?: boolean;
+    "racerOverlayHide"?: boolean;
+    "medicOverlaySizePct"?: number;
+    "medicOverlayOffsetE"?: number;
+    "medicOverlayOffsetN"?: number;
+    "medicOverlayHideOutline"?: boolean;
+    "medicOverlayHide"?: boolean;
     "cautionSeconds": number;
     "alertSeconds": number;
     "speedThreshold": number;

@@ -272,7 +272,7 @@ export function buildSectorMarks(
 			frac,
 			kind: 'sector',
 			...placed[i],
-			label: `SECTOR ${i + 1}`,
+			label: `S${i + 1}`,
 			color: '#9ca6ad',
 		});
 	}

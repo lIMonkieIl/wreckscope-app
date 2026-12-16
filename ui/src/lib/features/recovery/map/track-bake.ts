@@ -15,10 +15,11 @@ export type TrackBakeMeta = {
 	src: string;
 };
 
-/** Normalize settings colour for SVG/CSS fill / mask tint. */
+/** Normalize settings colour for SVG/CSS fill / mask tint (#RRGGBB or #RRGGBBAA). */
 export function bakeTintColour(trackColour: string | undefined | null): string {
 	const c = (trackColour || '').trim();
-	if (/^#[0-9a-fA-F]{6}$/.test(c)) return c;
+	const m = c.match(/^#([0-9a-fA-F]{6})([0-9a-fA-F]{2})?$/);
+	if (m) return `#${m[1]}`;
 	return 'var(--map-label)';
 }
 

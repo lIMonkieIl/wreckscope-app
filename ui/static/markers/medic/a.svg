@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-14 -14 28 28" data-cross="inner">
+  <!-- Ring — body only; cross drawn by map -->
+  <path fill="currentColor" fill-rule="evenodd" d="M0 -10.8 A10.8 10.8 0 1 1 0 10.8 A10.8 10.8 0 1 1 0 -10.8 Z M0 -6.4 A6.4 6.4 0 1 0 0 6.4 A6.4 6.4 0 1 0 0 -6.4 Z"/>
+</svg>

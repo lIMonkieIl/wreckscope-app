@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-14 -14 28 28" data-cross="none">
+  <!-- Soft cross body — no overlay cross -->
+  <path fill="currentColor" d="M-3.2 -9.6 Q-3.2 -11.4 0 -11.4 Q3.2 -11.4 3.2 -9.6 V-3.2 H9.6 Q11.4 -3.2 11.4 0 Q11.4 3.2 9.6 3.2 H3.2 V9.6 Q3.2 11.4 0 11.4 Q-3.2 11.4 -3.2 9.6 V3.2 H-9.6 Q-11.4 3.2 -11.4 0 Q-11.4 -3.2 -9.6 -3.2 H-3.2 Z"/>
+</svg>

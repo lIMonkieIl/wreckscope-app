@@ -76,7 +76,36 @@
 		speedUnit: 'km/h',
 		muteAlertSound: false,
 		drawTrackOutline: false,
+		hideLearningOutline: false,
+		hideTrails: false,
+		trailOpacityPct: 100,
+		trailLengthM: 800,
 		trackColour: '',
+		fieldColour: '#45d4ac',
+		medicColour: '#4fd1c5',
+		urgentColour: '#f85e63',
+		warningColour: '#ffc66e',
+		sectorColour: '#9ca6adb3',
+		finishColour: '#ff6268e6',
+		startColour: '#5ec8ffe6',
+		racerMarkerStyle: 'b',
+		medicMarkerStyle: 'a',
+		racerMarkerOpacityPct: 100,
+		racerMarkerSizePct: 100,
+		medicMarkerOpacityPct: 100,
+		medicMarkerSizePct: 100,
+		racerMarkerHideOutline: false,
+		medicMarkerHideOutline: false,
+		racerOverlaySizePct: 100,
+		racerOverlayOffsetE: 0,
+		racerOverlayOffsetN: 0,
+		racerOverlayHideOutline: false,
+		racerOverlayHide: false,
+		medicOverlaySizePct: 100,
+		medicOverlayOffsetE: 0,
+		medicOverlayOffsetN: 0,
+		medicOverlayHideOutline: false,
+		medicOverlayHide: false,
 		theme: 'wreckscope',
 		mode: 'system',
 		view: 'recovery',
@@ -90,13 +119,127 @@
 		return value === 'race' ? 'race' : 'recovery';
 	}
 
+	/** Canonical colour compare (#RGB / #RGBA; trailing ff alpha ignored). */
+	function colourKey(value: string | undefined, fallback = ''): string {
+		const raw = (value || fallback || '').trim().toLowerCase();
+		const m = raw.match(/^#([0-9a-f]{6})([0-9a-f]{2})?$/);
+		if (!m) return raw;
+		const rgb = `#${m[1]}`;
+		if (!m[2] || m[2] === 'ff') return rgb;
+		return `${rgb}${m[2]}`;
+	}
+
+	function sameColour(a: string | undefined, b: string | undefined, fallback: string): boolean {
+		return colourKey(a, fallback) === colourKey(b, fallback);
+	}
+
 	function withNormalizedSettings(settings: DetectionSettings): DetectionSettings {
 		return {
 			...settings,
 			view: normalizeView(settings.view),
 			theme: settings.theme || defaults.theme,
 			mode: (settings.mode || defaults.mode) as DisplayMode,
+			// Always persist explicit colour fields so stream round-trips cannot drop them.
+			fieldColour: settings.fieldColour || defaults.fieldColour,
+			medicColour: settings.medicColour || defaults.medicColour,
+			urgentColour: settings.urgentColour || defaults.urgentColour,
+			warningColour: settings.warningColour || defaults.warningColour,
+			sectorColour: settings.sectorColour || defaults.sectorColour,
+			finishColour: settings.finishColour || defaults.finishColour,
+			startColour: settings.startColour || defaults.startColour,
+			racerMarkerStyle: settings.racerMarkerStyle || defaults.racerMarkerStyle,
+			medicMarkerStyle: settings.medicMarkerStyle || defaults.medicMarkerStyle,
+			racerMarkerOpacityPct: normalizeMarkerOpacityPct(
+				settings.racerMarkerOpacityPct,
+				defaults.racerMarkerOpacityPct,
+			),
+			racerMarkerSizePct: normalizeMarkerSizePct(
+				settings.racerMarkerSizePct,
+				defaults.racerMarkerSizePct,
+			),
+			medicMarkerOpacityPct: normalizeMarkerOpacityPct(
+				settings.medicMarkerOpacityPct,
+				defaults.medicMarkerOpacityPct,
+			),
+			medicMarkerSizePct: normalizeMarkerSizePct(
+				settings.medicMarkerSizePct,
+				defaults.medicMarkerSizePct,
+			),
+			racerOverlaySizePct: normalizeMarkerSizePct(
+				settings.racerOverlaySizePct,
+				defaults.racerOverlaySizePct,
+			),
+			medicOverlaySizePct: normalizeMarkerSizePct(
+				settings.medicOverlaySizePct,
+				defaults.medicOverlaySizePct,
+			),
+			racerOverlayOffsetE: normalizeMarkerOverlayOffset(
+				settings.racerOverlayOffsetE,
+				defaults.racerOverlayOffsetE,
+			),
+			racerOverlayOffsetN: normalizeMarkerOverlayOffset(
+				settings.racerOverlayOffsetN,
+				defaults.racerOverlayOffsetN,
+			),
+			medicOverlayOffsetE: normalizeMarkerOverlayOffset(
+				settings.medicOverlayOffsetE,
+				defaults.medicOverlayOffsetE,
+			),
+			medicOverlayOffsetN: normalizeMarkerOverlayOffset(
+				settings.medicOverlayOffsetN,
+				defaults.medicOverlayOffsetN,
+			),
+			racerMarkerHideOutline: !!settings.racerMarkerHideOutline,
+			medicMarkerHideOutline: !!settings.medicMarkerHideOutline,
+			racerOverlayHideOutline: !!settings.racerOverlayHideOutline,
+			medicOverlayHideOutline: !!settings.medicOverlayHideOutline,
+			racerOverlayHide: !!settings.racerOverlayHide,
+			medicOverlayHide: !!settings.medicOverlayHide,
+			hideLearningOutline: !!settings.hideLearningOutline,
+			hideTrails: !!settings.hideTrails,
+			trailOpacityPct: normalizeTrailOpacityPct(settings.trailOpacityPct, defaults.trailOpacityPct),
+			trailLengthM: normalizeTrailLengthM(settings.trailLengthM, defaults.trailLengthM),
 		};
+	}
+
+	function normalizeTrailOpacityPct(value: number | undefined, fallback = 100) {
+		const n = Math.round(Number(value));
+		if (Number.isFinite(n) && n >= 1 && n <= 100) return n;
+		const f = Math.round(Number(fallback));
+		if (Number.isFinite(f) && f >= 1 && f <= 100) return f;
+		return 100;
+	}
+
+	function normalizeTrailLengthM(value: number | undefined, fallback = 800) {
+		const n = Math.round(Number(value));
+		if (Number.isFinite(n) && n >= 200 && n <= 4000) return n;
+		const f = Math.round(Number(fallback));
+		if (Number.isFinite(f) && f >= 200 && f <= 4000) return f;
+		return 800;
+	}
+
+	function normalizeMarkerOpacityPct(value: number | undefined, fallback = 100) {
+		const n = Math.round(Number(value));
+		if (Number.isFinite(n) && n >= 5 && n <= 100) return n;
+		const f = Math.round(Number(fallback));
+		if (Number.isFinite(f) && f >= 5 && f <= 100) return f;
+		return 100;
+	}
+
+	function normalizeMarkerSizePct(value: number | undefined, fallback = 100) {
+		const n = Math.round(Number(value));
+		if (Number.isFinite(n) && n >= 50 && n <= 160) return n;
+		const f = Math.round(Number(fallback));
+		if (Number.isFinite(f) && f >= 50 && f <= 160) return f;
+		return 100;
+	}
+
+	function normalizeMarkerOverlayOffset(value: number | undefined, fallback = 0) {
+		const n = Math.round(Number(value));
+		if (Number.isFinite(n) && n >= -20 && n <= 20) return n;
+		const f = Math.round(Number(fallback));
+		if (Number.isFinite(f) && f >= -20 && f <= 20) return f;
+		return 0;
 	}
 
 	function settingsFormEqual(a: DetectionSettings, b: DetectionSettings) {
@@ -108,7 +251,48 @@
 			a.speedUnit === b.speedUnit &&
 			a.muteAlertSound === b.muteAlertSound &&
 			Boolean(a.drawTrackOutline) === Boolean(b.drawTrackOutline) &&
+			Boolean(a.hideLearningOutline) === Boolean(b.hideLearningOutline) &&
+			Boolean(a.hideTrails) === Boolean(b.hideTrails) &&
+			normalizeTrailOpacityPct(a.trailOpacityPct) === normalizeTrailOpacityPct(b.trailOpacityPct) &&
+			normalizeTrailLengthM(a.trailLengthM) === normalizeTrailLengthM(b.trailLengthM) &&
 			(a.trackColour || '') === (b.trackColour || '') &&
+			sameColour(a.fieldColour, b.fieldColour, defaults.fieldColour || '') &&
+			sameColour(a.medicColour, b.medicColour, defaults.medicColour || '') &&
+			sameColour(a.urgentColour, b.urgentColour, defaults.urgentColour || '') &&
+			sameColour(a.warningColour, b.warningColour, defaults.warningColour || '') &&
+			sameColour(a.sectorColour, b.sectorColour, defaults.sectorColour || '') &&
+			sameColour(a.finishColour, b.finishColour, defaults.finishColour || '') &&
+			sameColour(a.startColour, b.startColour, defaults.startColour || '') &&
+			(a.racerMarkerStyle || defaults.racerMarkerStyle) ===
+				(b.racerMarkerStyle || defaults.racerMarkerStyle) &&
+			(a.medicMarkerStyle || defaults.medicMarkerStyle) ===
+				(b.medicMarkerStyle || defaults.medicMarkerStyle) &&
+			normalizeMarkerOpacityPct(a.racerMarkerOpacityPct) ===
+				normalizeMarkerOpacityPct(b.racerMarkerOpacityPct) &&
+			normalizeMarkerSizePct(a.racerMarkerSizePct) ===
+				normalizeMarkerSizePct(b.racerMarkerSizePct) &&
+			normalizeMarkerOpacityPct(a.medicMarkerOpacityPct) ===
+				normalizeMarkerOpacityPct(b.medicMarkerOpacityPct) &&
+			normalizeMarkerSizePct(a.medicMarkerSizePct) ===
+				normalizeMarkerSizePct(b.medicMarkerSizePct) &&
+			normalizeMarkerSizePct(a.racerOverlaySizePct) ===
+				normalizeMarkerSizePct(b.racerOverlaySizePct) &&
+			normalizeMarkerSizePct(a.medicOverlaySizePct) ===
+				normalizeMarkerSizePct(b.medicOverlaySizePct) &&
+			normalizeMarkerOverlayOffset(a.racerOverlayOffsetE) ===
+				normalizeMarkerOverlayOffset(b.racerOverlayOffsetE) &&
+			normalizeMarkerOverlayOffset(a.racerOverlayOffsetN) ===
+				normalizeMarkerOverlayOffset(b.racerOverlayOffsetN) &&
+			normalizeMarkerOverlayOffset(a.medicOverlayOffsetE) ===
+				normalizeMarkerOverlayOffset(b.medicOverlayOffsetE) &&
+			normalizeMarkerOverlayOffset(a.medicOverlayOffsetN) ===
+				normalizeMarkerOverlayOffset(b.medicOverlayOffsetN) &&
+			Boolean(a.racerMarkerHideOutline) === Boolean(b.racerMarkerHideOutline) &&
+			Boolean(a.medicMarkerHideOutline) === Boolean(b.medicMarkerHideOutline) &&
+			Boolean(a.racerOverlayHideOutline) === Boolean(b.racerOverlayHideOutline) &&
+			Boolean(a.medicOverlayHideOutline) === Boolean(b.medicOverlayHideOutline) &&
+			Boolean(a.racerOverlayHide) === Boolean(b.racerOverlayHide) &&
+			Boolean(a.medicOverlayHide) === Boolean(b.medicOverlayHide) &&
 			Boolean(a.hideToTray) === Boolean(b.hideToTray) &&
 			a.theme === b.theme &&
 			a.mode === b.mode &&
@@ -819,7 +1003,58 @@
 	let dashboardChanged = $derived(
 		liveSettings.speedUnit !== defaults.speedUnit ||
 			Boolean(liveSettings.drawTrackOutline) !== Boolean(defaults.drawTrackOutline) ||
+			Boolean(liveSettings.hideLearningOutline) !== Boolean(defaults.hideLearningOutline) ||
+			Boolean(liveSettings.hideTrails) !== Boolean(defaults.hideTrails) ||
+			normalizeTrailOpacityPct(liveSettings.trailOpacityPct) !==
+				normalizeTrailOpacityPct(defaults.trailOpacityPct) ||
+			normalizeTrailLengthM(liveSettings.trailLengthM) !==
+				normalizeTrailLengthM(defaults.trailLengthM) ||
 			(liveSettings.trackColour || '') !== (defaults.trackColour || '') ||
+			!sameColour(liveSettings.fieldColour, defaults.fieldColour, defaults.fieldColour || '') ||
+			!sameColour(liveSettings.medicColour, defaults.medicColour, defaults.medicColour || '') ||
+			!sameColour(liveSettings.urgentColour, defaults.urgentColour, defaults.urgentColour || '') ||
+			!sameColour(
+				liveSettings.warningColour,
+				defaults.warningColour,
+				defaults.warningColour || '',
+			) ||
+			!sameColour(liveSettings.sectorColour, defaults.sectorColour, defaults.sectorColour || '') ||
+			!sameColour(liveSettings.finishColour, defaults.finishColour, defaults.finishColour || '') ||
+			!sameColour(liveSettings.startColour, defaults.startColour, defaults.startColour || '') ||
+			(liveSettings.racerMarkerStyle || defaults.racerMarkerStyle) !==
+				defaults.racerMarkerStyle ||
+			(liveSettings.medicMarkerStyle || defaults.medicMarkerStyle) !==
+				defaults.medicMarkerStyle ||
+			normalizeMarkerOpacityPct(liveSettings.racerMarkerOpacityPct) !==
+				normalizeMarkerOpacityPct(defaults.racerMarkerOpacityPct) ||
+			normalizeMarkerSizePct(liveSettings.racerMarkerSizePct) !==
+				normalizeMarkerSizePct(defaults.racerMarkerSizePct) ||
+			normalizeMarkerOpacityPct(liveSettings.medicMarkerOpacityPct) !==
+				normalizeMarkerOpacityPct(defaults.medicMarkerOpacityPct) ||
+			normalizeMarkerSizePct(liveSettings.medicMarkerSizePct) !==
+				normalizeMarkerSizePct(defaults.medicMarkerSizePct) ||
+			normalizeMarkerSizePct(liveSettings.racerOverlaySizePct) !==
+				normalizeMarkerSizePct(defaults.racerOverlaySizePct) ||
+			normalizeMarkerSizePct(liveSettings.medicOverlaySizePct) !==
+				normalizeMarkerSizePct(defaults.medicOverlaySizePct) ||
+			normalizeMarkerOverlayOffset(liveSettings.racerOverlayOffsetE) !==
+				normalizeMarkerOverlayOffset(defaults.racerOverlayOffsetE) ||
+			normalizeMarkerOverlayOffset(liveSettings.racerOverlayOffsetN) !==
+				normalizeMarkerOverlayOffset(defaults.racerOverlayOffsetN) ||
+			normalizeMarkerOverlayOffset(liveSettings.medicOverlayOffsetE) !==
+				normalizeMarkerOverlayOffset(defaults.medicOverlayOffsetE) ||
+			normalizeMarkerOverlayOffset(liveSettings.medicOverlayOffsetN) !==
+				normalizeMarkerOverlayOffset(defaults.medicOverlayOffsetN) ||
+			Boolean(liveSettings.racerMarkerHideOutline) !==
+				Boolean(defaults.racerMarkerHideOutline) ||
+			Boolean(liveSettings.medicMarkerHideOutline) !==
+				Boolean(defaults.medicMarkerHideOutline) ||
+			Boolean(liveSettings.racerOverlayHideOutline) !==
+				Boolean(defaults.racerOverlayHideOutline) ||
+			Boolean(liveSettings.medicOverlayHideOutline) !==
+				Boolean(defaults.medicOverlayHideOutline) ||
+			Boolean(liveSettings.racerOverlayHide) !== Boolean(defaults.racerOverlayHide) ||
+			Boolean(liveSettings.medicOverlayHide) !== Boolean(defaults.medicOverlayHide) ||
 			Boolean(liveSettings.hideToTray) !== Boolean(defaults.hideToTray) ||
 			normalizeView(liveSettings.view) !== normalizeView(defaults.view),
 	);
@@ -836,11 +1071,14 @@
 		const next = withNormalizedSettings({ ...snapshot.settings, ...patch });
 		if (next.alertSeconds < next.cautionSeconds + 0.5) {
 			snapshot = { ...snapshot, settings: next };
+			map?.update(snapshot, dismissed, speedUnit);
 			return;
 		}
 		const gen = ++settingsSaveGen;
 		awaitedSettings = next;
 		snapshot = { ...snapshot, settings: next };
+		// Paint map immediately (don't wait for the next telemetry tick).
+		map?.update(snapshot, dismissed, speedUnit);
 		notice = '';
 		if (settingsPersistTimer) clearTimeout(settingsPersistTimer);
 		settingsPersistTimer = setTimeout(() => {
@@ -849,9 +1087,22 @@
 			void saveDetectionSettings(payload)
 				.then((saved) => {
 					if (gen !== settingsSaveGen) return;
-					const confirmed = withNormalizedSettings(saved ?? payload);
+					const confirmed = withNormalizedSettings({
+						...payload,
+						...(saved ?? {}),
+						// Never let a sparse save reply drop colours the UI just set.
+						fieldColour: saved?.fieldColour || payload.fieldColour,
+						medicColour: saved?.medicColour || payload.medicColour,
+						urgentColour: saved?.urgentColour || payload.urgentColour,
+						warningColour: saved?.warningColour || payload.warningColour,
+						sectorColour: saved?.sectorColour || payload.sectorColour,
+						finishColour: saved?.finishColour || payload.finishColour,
+						startColour: saved?.startColour || payload.startColour,
+						trackColour: saved?.trackColour ?? payload.trackColour,
+					});
 					awaitedSettings = confirmed;
 					snapshot = { ...snapshot, settings: confirmed };
+					map?.update(snapshot, dismissed, speedUnit);
 					window.setTimeout(() => {
 						if (gen === settingsSaveGen && awaitedSettings && settingsFormEqual(awaitedSettings, confirmed)) {
 							awaitedSettings = null;
@@ -876,7 +1127,36 @@
 		patchSettings({
 			speedUnit: defaults.speedUnit,
 			drawTrackOutline: false,
+			hideLearningOutline: false,
+			hideTrails: false,
+			trailOpacityPct: defaults.trailOpacityPct,
+			trailLengthM: defaults.trailLengthM,
 			trackColour: '',
+			fieldColour: defaults.fieldColour,
+			medicColour: defaults.medicColour,
+			urgentColour: defaults.urgentColour,
+			warningColour: defaults.warningColour,
+			sectorColour: defaults.sectorColour,
+			finishColour: defaults.finishColour,
+			startColour: defaults.startColour,
+			racerMarkerStyle: defaults.racerMarkerStyle,
+			medicMarkerStyle: defaults.medicMarkerStyle,
+			racerMarkerOpacityPct: defaults.racerMarkerOpacityPct,
+			racerMarkerSizePct: defaults.racerMarkerSizePct,
+			medicMarkerOpacityPct: defaults.medicMarkerOpacityPct,
+			medicMarkerSizePct: defaults.medicMarkerSizePct,
+			racerMarkerHideOutline: false,
+			medicMarkerHideOutline: false,
+			racerOverlaySizePct: defaults.racerOverlaySizePct,
+			racerOverlayOffsetE: defaults.racerOverlayOffsetE,
+			racerOverlayOffsetN: defaults.racerOverlayOffsetN,
+			racerOverlayHideOutline: false,
+			racerOverlayHide: false,
+			medicOverlaySizePct: defaults.medicOverlaySizePct,
+			medicOverlayOffsetE: defaults.medicOverlayOffsetE,
+			medicOverlayOffsetN: defaults.medicOverlayOffsetN,
+			medicOverlayHideOutline: false,
+			medicOverlayHide: false,
 			hideToTray: false,
 			view: defaults.view,
 		});

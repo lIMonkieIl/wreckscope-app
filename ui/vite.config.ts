@@ -4,6 +4,7 @@ import {defineConfig} from 'vite'
 import {svelte} from '@sveltejs/vite-plugin-svelte'
 import tailwindcss from '@tailwindcss/vite'
 import wails from '@wailsio/runtime/plugins/vite'
+import {markersCatalogPlugin} from './vite-markers-catalog'
 
 const root = path.dirname(fileURLToPath(import.meta.url))
 
@@ -14,7 +15,7 @@ const vitePort = Number(process.env.WAILS_VITE_PORT || process.env.VITE_PORT || 
 // https://vitejs.dev/config/
 export default defineConfig({
   // Typed custom events: injects generated event defs; build fails until bindings exist.
-  plugins: [wails('./bindings'), tailwindcss(), svelte()],
+  plugins: [wails('./bindings'), markersCatalogPlugin(root), tailwindcss(), svelte()],
   publicDir: 'static',
   resolve: {
     alias: {

@@ -26,9 +26,54 @@ export interface DetectionSettings {
 	hideBots: boolean;
 	speedUnit: SpeedUnit;
 	muteAlertSound: boolean;
+	/** Master: draw track (asphalt). Off clears learn layer; trails stay. */
 	drawTrackOutline: boolean;
-	/** Learned outline stroke colour (empty = map label token). */
+	/** Nested under Draw track. True = hide learning outline (edge + learn HUD). */
+	hideLearningOutline?: boolean;
+	/** True = hide car trail polylines on the map. */
+	hideTrails?: boolean;
+	/** Trail stroke opacity 1–100 (nested under Show trails). */
+	trailOpacityPct?: number;
+	/** Metres of trail retained per car (nested under Show trails). */
+	trailLengthM?: number;
+	/** Learned fill colour (#RRGGBB or #RRGGBBAA). Empty = map label token. */
 	trackColour?: string;
+	/** Map paint for race places 4+ (1–3 are fixed). */
+	fieldColour?: string;
+	/** Map paint for other medics (Settings Colours + previews). */
+	medicColour?: string;
+	/** Map alert (urgent) paint. */
+	urgentColour?: string;
+	/** Map caution (warning) paint. */
+	warningColour?: string;
+	/** Sector / finish / start marker colours (#RRGGBB or #RRGGBBAA). */
+	sectorColour?: string;
+	finishColour?: string;
+	startColour?: string;
+	/** Racer / medic marker style = SVG stem under static/markers/{racer,medic}/. */
+	racerMarkerStyle?: string;
+	medicMarkerStyle?: string;
+	/** Marker opacity 5–100 / size 50–160 (nested under each style picker). */
+	racerMarkerOpacityPct?: number;
+	racerMarkerSizePct?: number;
+	medicMarkerOpacityPct?: number;
+	medicMarkerSizePct?: number;
+	/** Hide icon body stroke (omitted = outline on). */
+	racerMarkerHideOutline?: boolean;
+	medicMarkerHideOutline?: boolean;
+	/** Place # / medic-cross overlay (size tracks icon transform; % is extra). */
+	racerOverlaySizePct?: number;
+	racerOverlayOffsetE?: number;
+	racerOverlayOffsetN?: number;
+	racerOverlayHideOutline?: boolean;
+	/** Hide place number entirely. */
+	racerOverlayHide?: boolean;
+	medicOverlaySizePct?: number;
+	medicOverlayOffsetE?: number;
+	medicOverlayOffsetN?: number;
+	medicOverlayHideOutline?: boolean;
+	/** Hide medic cross entirely. */
+	medicOverlayHide?: boolean;
 	theme: string;
 	mode: DisplayMode;
 	/** race | recovery (PC + LAN). */

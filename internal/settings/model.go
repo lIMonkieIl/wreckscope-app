@@ -18,9 +18,56 @@ type Medic struct {
 // TelemetryConfigPath points at the game config.json (file stays in My Games).
 // SetupCompleted is first-run only, not "telemetry already enabled".
 type Settings struct {
+	// DrawTrackOutline: master "Draw track". When false, learn layer is cleared.
 	DrawTrackOutline bool `json:"drawTrackOutline"`
-	// TrackColour: CSS colour for the learned outline (empty = map label token).
+	// HideLearningOutline: nested under Draw track. False (default) = show learning outline
+	// (edge + learn HUD) when Draw track is on. Omitted/false keeps outline on for legacy JSON.
+	HideLearningOutline bool `json:"hideLearningOutline,omitempty"`
+	// HideTrails: when true, car trail polylines are not drawn on the map.
+	// Omitted/false = show trails (legacy default).
+	HideTrails bool `json:"hideTrails,omitempty"`
+	// TrailOpacityPct: nested under Show trails. 1–100; 0/omitted → 100 (legacy).
+	TrailOpacityPct int `json:"trailOpacityPct,omitempty"`
+	// TrailLengthM: nested under Show trails. Metres of trail retained per car.
+	// 0/omitted → 800 (longer than the old hard 220-sample ~400 m cap).
+	TrailLengthM int `json:"trailLengthM,omitempty"`
+	// TrackColour: CSS colour for the learned fill (#RRGGBB or #RRGGBBAA).
 	TrackColour string `json:"trackColour,omitempty"`
+	// FieldColour: map paint for race places 4+ (1–3 are fixed).
+	FieldColour string `json:"fieldColour,omitempty"`
+	// MedicColour: map paint for other medics (Settings Colours + previews).
+	MedicColour string `json:"medicColour,omitempty"`
+	// UrgentColour / WarningColour: map alert + caution paints.
+	UrgentColour  string `json:"urgentColour,omitempty"`
+	WarningColour string `json:"warningColour,omitempty"`
+	// Sector / finish / start marker colours (#RRGGBB or #RRGGBBAA; alpha replaces opacity %).
+	SectorColour string `json:"sectorColour,omitempty"`
+	FinishColour string `json:"finishColour,omitempty"`
+	StartColour  string `json:"startColour,omitempty"`
+	// RacerMarkerStyle / MedicMarkerStyle: SVG stem under ui/static/markers/{racer,medic}/ (legacy g–l → a–f).
+	RacerMarkerStyle string `json:"racerMarkerStyle,omitempty"`
+	MedicMarkerStyle string `json:"medicMarkerStyle,omitempty"`
+	// Racer/Medic marker opacity (5–100) and size (50–160). 0/omitted → 100.
+	RacerMarkerOpacityPct int `json:"racerMarkerOpacityPct,omitempty"`
+	RacerMarkerSizePct    int `json:"racerMarkerSizePct,omitempty"`
+	MedicMarkerOpacityPct int `json:"medicMarkerOpacityPct,omitempty"`
+	MedicMarkerSizePct    int `json:"medicMarkerSizePct,omitempty"`
+	// MarkerHideOutline: hide icon body stroke (omitempty = outline on).
+	RacerMarkerHideOutline bool `json:"racerMarkerHideOutline,omitempty"`
+	MedicMarkerHideOutline bool `json:"medicMarkerHideOutline,omitempty"`
+	// Overlay = place # (racer) / medic cross. Size % is extra to icon scale (lives in same transform).
+	// OffsetE +east, OffsetN +north (SVG y flipped). HideOutline omitempty = outline on by default.
+	// OverlayHide omitempty = show number/cross by default.
+	RacerOverlaySizePct     int  `json:"racerOverlaySizePct,omitempty"`
+	RacerOverlayOffsetE     int  `json:"racerOverlayOffsetE,omitempty"`
+	RacerOverlayOffsetN     int  `json:"racerOverlayOffsetN,omitempty"`
+	RacerOverlayHideOutline bool `json:"racerOverlayHideOutline,omitempty"`
+	RacerOverlayHide        bool `json:"racerOverlayHide,omitempty"`
+	MedicOverlaySizePct     int  `json:"medicOverlaySizePct,omitempty"`
+	MedicOverlayOffsetE     int  `json:"medicOverlayOffsetE,omitempty"`
+	MedicOverlayOffsetN     int  `json:"medicOverlayOffsetN,omitempty"`
+	MedicOverlayHideOutline bool `json:"medicOverlayHideOutline,omitempty"`
+	MedicOverlayHide        bool `json:"medicOverlayHide,omitempty"`
 	recovery.Settings
 	SpeedUnit           string `json:"speedUnit"`
 	MuteAlertSound      bool   `json:"muteAlertSound"`
@@ -42,14 +89,31 @@ type Settings struct {
 // Default returns brand + detection defaults for a fresh install.
 func Default() Settings {
 	return Settings{
-		Settings:   recovery.Settings{CautionSeconds: 1.0, AlertSeconds: 3.5, SpeedThreshold: 3.0},
-		SpeedUnit:  "km/h",
-		Theme:      "wreckscope",
-		Mode:       "system",
-		View:       "recovery",
-		LanEnabled: false,
-		HideToTray: false,
-		Medics:     nil,
+		Settings:              recovery.Settings{CautionSeconds: 1.0, AlertSeconds: 3.5, SpeedThreshold: 3.0},
+		FieldColour:           "#45d4ac",
+		MedicColour:           "#4fd1c5",
+		UrgentColour:          "#f85e63",
+		WarningColour:         "#ffc66e",
+		SectorColour:          "#9ca6adb3",
+		FinishColour:          "#ff6268e6",
+		StartColour:           "#5ec8ffe6",
+		RacerMarkerStyle:      "b",
+		MedicMarkerStyle:      "a",
+		RacerMarkerOpacityPct: 100,
+		RacerMarkerSizePct:    100,
+		MedicMarkerOpacityPct: 100,
+		MedicMarkerSizePct:    100,
+		RacerOverlaySizePct:   100,
+		MedicOverlaySizePct:   100,
+		TrailOpacityPct:       100,
+		TrailLengthM:          800,
+		SpeedUnit:             "km/h",
+		Theme:                 "wreckscope",
+		Mode:                  "system",
+		View:                  "recovery",
+		LanEnabled:            false,
+		HideToTray:            false,
+		Medics:                nil,
 	}
 }
 
@@ -63,8 +127,146 @@ func Normalize(s, fallback Settings) Settings {
 	}
 	s.Theme, s.Mode = normalizeAppearance(s.Theme, s.Mode, fallback.Theme, fallback.Mode)
 	s.View = normalizeView(s.View, fallback.View)
+	s.FieldColour = normalizeColour(s.FieldColour, fallback.FieldColour, "#45d4ac")
+	s.MedicColour = normalizeColour(s.MedicColour, fallback.MedicColour, "#4fd1c5")
+	s.UrgentColour = normalizeColour(s.UrgentColour, fallback.UrgentColour, "#f85e63")
+	s.WarningColour = normalizeColour(s.WarningColour, fallback.WarningColour, "#ffc66e")
+	s.SectorColour = normalizeColour(s.SectorColour, fallback.SectorColour, "#9ca6adb3")
+	s.FinishColour = normalizeColour(s.FinishColour, fallback.FinishColour, "#ff6268e6")
+	s.StartColour = normalizeColour(s.StartColour, fallback.StartColour, "#5ec8ffe6")
+	s.RacerMarkerStyle = normalizeMarkerStyle(s.RacerMarkerStyle, fallback.RacerMarkerStyle, "b")
+	s.MedicMarkerStyle = normalizeMarkerStyle(s.MedicMarkerStyle, fallback.MedicMarkerStyle, "a")
+	s.RacerMarkerOpacityPct = normalizeTrailOpacityPct(s.RacerMarkerOpacityPct, fallback.RacerMarkerOpacityPct, 100)
+	s.MedicMarkerOpacityPct = normalizeTrailOpacityPct(s.MedicMarkerOpacityPct, fallback.MedicMarkerOpacityPct, 100)
+	s.RacerMarkerSizePct = normalizeMarkerSizePct(s.RacerMarkerSizePct, fallback.RacerMarkerSizePct, 100)
+	s.MedicMarkerSizePct = normalizeMarkerSizePct(s.MedicMarkerSizePct, fallback.MedicMarkerSizePct, 100)
+	s.RacerOverlaySizePct = normalizeMarkerSizePct(s.RacerOverlaySizePct, fallback.RacerOverlaySizePct, 100)
+	s.MedicOverlaySizePct = normalizeMarkerSizePct(s.MedicOverlaySizePct, fallback.MedicOverlaySizePct, 100)
+	s.RacerOverlayOffsetE = normalizeMarkerOverlayOffset(s.RacerOverlayOffsetE, fallback.RacerOverlayOffsetE)
+	s.RacerOverlayOffsetN = normalizeMarkerOverlayOffset(s.RacerOverlayOffsetN, fallback.RacerOverlayOffsetN)
+	s.MedicOverlayOffsetE = normalizeMarkerOverlayOffset(s.MedicOverlayOffsetE, fallback.MedicOverlayOffsetE)
+	s.MedicOverlayOffsetN = normalizeMarkerOverlayOffset(s.MedicOverlayOffsetN, fallback.MedicOverlayOffsetN)
+	s.TrailOpacityPct = normalizeTrailOpacityPct(s.TrailOpacityPct, fallback.TrailOpacityPct, 100)
+	s.TrailLengthM = normalizeTrailLengthM(s.TrailLengthM, fallback.TrailLengthM, 800)
 	s.Medics = normalizeMedics(s.Medics)
 	return s
+}
+
+func normalizeMarkerSizePct(value, fallback, brand int) int {
+	if value >= 50 && value <= 160 {
+		return value
+	}
+	if fallback >= 50 && fallback <= 160 {
+		return fallback
+	}
+	return brand
+}
+
+// Overlay nudge in marker SVG units (−20…20). 0 is valid (centred).
+func normalizeMarkerOverlayOffset(value, fallback int) int {
+	if value >= -20 && value <= 20 {
+		return value
+	}
+	if fallback >= -20 && fallback <= 20 {
+		return fallback
+	}
+	return 0
+}
+
+func normalizeTrailOpacityPct(value, fallback, brand int) int {
+	if value >= 1 && value <= 100 {
+		return value
+	}
+	if fallback >= 1 && fallback <= 100 {
+		return fallback
+	}
+	return brand
+}
+
+func normalizeTrailLengthM(value, fallback, brand int) int {
+	if value >= 200 && value <= 4000 {
+		return value
+	}
+	if fallback >= 200 && fallback <= 4000 {
+		return fallback
+	}
+	return brand
+}
+
+func normalizeMarkerStyle(value, fallback, brand string) string {
+	if id := markerStyleID(value); id != "" {
+		return id
+	}
+	if id := markerStyleID(fallback); id != "" {
+		return id
+	}
+	if id := markerStyleID(brand); id != "" {
+		return id
+	}
+	return "b"
+}
+
+// markerStyleID accepts SVG filename stems (a–z…); remaps legacy g–l → a–f.
+func markerStyleID(value string) string {
+	v := strings.ToLower(strings.TrimSpace(value))
+	switch v {
+	case "g":
+		return "a"
+	case "h":
+		return "b"
+	case "i":
+		return "c"
+	case "j":
+		return "d"
+	case "k":
+		return "e"
+	case "l":
+		return "f"
+	}
+	if len(v) == 0 || len(v) > 32 {
+		return ""
+	}
+	for i, r := range v {
+		if i == 0 {
+			if r < 'a' || r > 'z' {
+				return ""
+			}
+			continue
+		}
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' || r == '-' {
+			continue
+		}
+		return ""
+	}
+	return v
+}
+
+func normalizeColour(value, fallback, brand string) string {
+	v := strings.TrimSpace(value)
+	if isHexColour(v) {
+		return v
+	}
+	f := strings.TrimSpace(fallback)
+	if isHexColour(f) {
+		return f
+	}
+	return brand
+}
+
+func isHexColour(v string) bool {
+	if len(v) != 7 && len(v) != 9 {
+		return false
+	}
+	if v[0] != '#' {
+		return false
+	}
+	for i := 1; i < len(v); i++ {
+		c := v[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 func normalizeMedics(list []Medic) []Medic {

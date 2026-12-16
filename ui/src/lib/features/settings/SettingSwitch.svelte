@@ -1,6 +1,7 @@
 <script lang="ts">
   import FieldHelp from "#lib/components/FieldHelp.svelte";
   import SettingMaturityBadge from "#lib/components/SettingMaturityBadge.svelte";
+  import ControlIcon from "#lib/components/ControlIcon.svelte";
   import type { SettingMaturity } from "#lib/components/settingMaturity";
 
   let {
@@ -10,6 +11,10 @@
     disabled = false,
     maturity,
     onChange,
+    onReset,
+    showReset = false,
+    /** Nested card row: quieter label, tighter padding. */
+    nested = false,
   }: {
     label: string;
     /** Tip text; omit to hide FieldHelp (compact surfaces / nested popovers). */
@@ -18,6 +23,10 @@
     disabled?: boolean;
     maturity?: SettingMaturity;
     onChange?: (value: boolean) => void;
+    /** Per-setting reset (icon beside the name) — only when showReset. */
+    onReset?: () => void;
+    showReset?: boolean;
+    nested?: boolean;
   } = $props();
   const id = $props.id();
   const helpId = id + "-help";
@@ -26,17 +35,36 @@
 <!-- Tip stays outside <label>; wrapping FieldHelp in the switch label made row
      clicks activate the help trigger instead of flipping the control. -->
 <div
-  class="-mx-2 flex min-h-10 items-center gap-2 rounded-base px-2 transition-colors hover:bg-surface-300-700 has-disabled:opacity-60 {disabled
+  class="flex items-center gap-2 rounded-base transition-colors hover:bg-surface-300-700/60 has-disabled:opacity-60 {nested
+    ? 'min-h-9 px-1.5 py-0.5'
+    : '-mx-2 min-h-10 px-2'} {disabled
     ? 'cursor-not-allowed'
     : ''}">
   <div class="flex min-w-0 flex-1 items-center gap-1.5">
     <label
       for={id}
-      class="truncate text-sm leading-none font-semibold {disabled
+      class="truncate leading-none {nested
+        ? 'text-xs font-medium text-surface-700-200'
+        : 'text-sm font-semibold'} {disabled
         ? 'cursor-not-allowed'
         : 'cursor-pointer'}">
       {label}
     </label>
+    {#if onReset && showReset}
+      <button
+        type="button"
+        class="btn-icon preset-ghost size-6 shrink-0"
+        aria-label="Reset {label}"
+        title="Reset {label}"
+        disabled={disabled}
+        onclick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          onReset();
+        }}>
+        <ControlIcon name="reset" />
+      </button>
+    {/if}
     {#if description}
       <span data-setting-help class="relative z-10 inline-flex shrink-0">
         <FieldHelp {label} text={description} />

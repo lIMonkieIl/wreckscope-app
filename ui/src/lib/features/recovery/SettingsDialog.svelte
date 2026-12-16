@@ -1,11 +1,16 @@
 <script lang="ts">
-	import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
+	import { Accordion, Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
 	import ThemePicker from '#lib/features/appearance/ThemePicker.svelte';
 	import NumberSetting from '#lib/features/settings/NumberSetting.svelte';
 	import ResponsivePicker from '#lib/components/ResponsivePicker.svelte';
 	import SettingSwitch from '#lib/features/settings/SettingSwitch.svelte';
 	import ControlIcon from '#lib/components/ControlIcon.svelte';
 	import SettingMaturityBadge from '#lib/components/SettingMaturityBadge.svelte';
+	import ThemedColorPicker from '#lib/components/ThemedColorPicker.svelte';
+	import FieldHelp from '#lib/components/FieldHelp.svelte';
+	import MarkerOptionsPopover from './MarkerOptionsPopover.svelte';
+	import SettingsSectionHeader from '#lib/features/settings/SettingsSectionHeader.svelte';
+	import MarkersCompositePreview from './MarkersCompositePreview.svelte';
 	import {
 		overlayBackdropMotion,
 		overlayDrawerMotion,
@@ -19,6 +24,22 @@
 		DisplayMode,
 		TelemetrySnapshot,
 	} from './telemetry';
+
+	const HEX =
+		/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/;
+
+	function colourOr(value: string | undefined, fallback: string) {
+		const v = (value || '').trim();
+		return HEX.test(v) ? v : fallback;
+	}
+
+	function colourKey(hex: string) {
+		const h = hex.toLowerCase();
+		return h.length === 9 && h.endsWith('ff') ? h.slice(0, 7) : h;
+	}
+	function colourDirty(value: string | undefined, fallback: string) {
+		return colourKey(colourOr(value, fallback)) !== colourKey(fallback);
+	}
 
 	let {
 		open,
@@ -192,7 +213,7 @@
 		>
 			<Dialog.Content
 				style={`--sheet-offset: ${offset}px`}
-				class="settings-drawer-panel responsive-dialog flex max-h-[85dvh] w-full max-w-full flex-col overflow-hidden rounded-t-(--radius-container) border border-surface-300-700 bg-surface-50-950 shadow-xl sm:h-screen sm:max-h-none sm:w-md sm:rounded-none sm:border-y-0 sm:border-r-0 {overlayDrawerMotion}"
+				class="settings-dialog settings-drawer-panel responsive-dialog flex max-h-[85dvh] w-full max-w-full flex-col overflow-hidden rounded-t-(--radius-container) border border-surface-300-700 bg-surface-50-950 shadow-xl sm:h-screen sm:max-h-none sm:w-[min(28rem,100vw)] lg:w-[min(36rem,100vw)] sm:rounded-none sm:border-y-0 sm:border-r-0 {overlayDrawerMotion}"
 			>
 				<Dialog.Context>
 					{#snippet children(dialog)}
@@ -255,8 +276,7 @@
 								<code class="font-mono text-xs">config.json</code>, then Configure if needed.
 							</p>
 						{/if}
-						<div class="grid min-w-0 gap-6">
-							<div class="min-w-0 space-y-6">
+						<div class="min-w-0 space-y-6">
 								{#if desktopBridge}
 									<section
 										bind:this={configSectionEl}
@@ -266,11 +286,11 @@
 											? 'rounded-container p-3 shadow-[0_0_0_2px_var(--color-error-500)]'
 											: ''}"
 									>
-										<header
-											class="flex items-center gap-2 border-b border-surface-300-700/60 pb-1.5 text-sm font-semibold"
-										>
-											{firstRunSetup ? 'Connect telemetry' : 'Config'}
-										</header>
+										<SettingsSectionHeader>
+											<span class="text-sm font-semibold leading-none"
+												>{firstRunSetup ? 'Connect telemetry' : 'Config'}</span
+											>
+										</SettingsSectionHeader>
 										<div class="min-w-0" inert={configBusy || undefined}>
 											<span class="mb-1 flex items-center gap-1.5 text-sm font-semibold">
 												{firstRunSetup
@@ -364,235 +384,614 @@
 										{/if}
 									</section>
 								{/if}
-
-								<section
-									class="min-w-0 space-y-3 {settingsSecondary ? 'opacity-55' : ''}"
+								<Accordion
+									multiple
+									collapsible
+									defaultValue={["appearance", "general", "map", "markers"]}
+									class="settings-accordion min-w-0 space-y-6"
 								>
-									<header
-										class="flex items-center gap-2 border-b border-surface-300-700/60 pb-1.5 text-sm font-semibold"
-									>
-										Appearance
+								<Accordion.Item
+									value="appearance"
+									class="settings-accordion-item min-w-0 {settingsSecondary ? 'opacity-55' : ''}"
+								>
+									<SettingsSectionHeader>
+										<Accordion.ItemTrigger
+											class="settings-section-hit absolute inset-0 z-0"
+											aria-label="Expand or collapse Appearance"
+										></Accordion.ItemTrigger>
+										<span class="relative z-10 pointer-events-none text-sm font-semibold leading-none">Appearance</span>
 										{#if appearanceChanged}
 											<button
 												type="button"
-												class="btn-icon preset-ghost size-7"
+												class="btn-icon preset-ghost relative z-10 size-7 shrink-0"
 												aria-label="Restore default appearance"
 												title="Restore defaults"
-												onclick={onResetAppearance}
+												onclick={(e) => {
+													e.preventDefault();
+													e.stopPropagation();
+													onResetAppearance();
+												}}
 											>
 												<ControlIcon name="reset" />
 											</button>
 										{/if}
-									</header>
-									<ThemePicker
-										theme={liveSettings.theme || defaults.theme}
-										mode={(liveSettings.mode || defaults.mode) as DisplayMode}
-										onTheme={(value) => onPatchSettings({ theme: value })}
-										onMode={(value) => onPatchSettings({ mode: value })}
-									/>
-								</section>
-
-								<section
-									class="min-w-0 space-y-3 {settingsSecondary ? 'opacity-55' : ''}"
+										<Accordion.ItemIndicator
+											class="settings-section-chevron relative z-10 ms-auto inline-flex size-7 shrink-0 items-center justify-center pointer-events-none data-[state=open]:[&>svg]:rotate-180"
+											aria-hidden="true"
+										>
+											<svg
+												class="size-4 shrink-0 transition"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="2"
+											>
+												<path d="m6 9 6 6 6-6" />
+											</svg>
+										</Accordion.ItemIndicator>
+									</SettingsSectionHeader>
+									<Accordion.ItemContent class="space-y-3 pt-3">
+										<ThemePicker
+											theme={liveSettings.theme || defaults.theme}
+											mode={(liveSettings.mode || defaults.mode) as DisplayMode}
+											onTheme={(value) => onPatchSettings({ theme: value })}
+											onMode={(value) => onPatchSettings({ mode: value })}
+										/>
+									</Accordion.ItemContent>
+								</Accordion.Item>
+								<Accordion.Item
+									value="general"
+									class="settings-accordion-item min-w-0 {settingsSecondary ? 'opacity-55' : ''}"
 								>
-									<header
-										class="flex items-center gap-2 border-b border-surface-300-700/60 pb-1.5 text-sm font-semibold"
-									>
-										Dashboard
+									<SettingsSectionHeader>
+										<Accordion.ItemTrigger
+											class="settings-section-hit absolute inset-0 z-0"
+											aria-label="Expand or collapse General"
+										></Accordion.ItemTrigger>
+										<span class="relative z-10 pointer-events-none text-sm font-semibold leading-none">General</span>
 										{#if dashboardChanged}
 											<button
 												type="button"
-												class="btn-icon preset-ghost size-7"
-												aria-label="Restore default dashboard settings"
-												title="Restore defaults"
-												onclick={onResetDashboard}
+												class="btn-icon preset-ghost relative z-10 size-7 shrink-0"
+												aria-label="Restore default display settings"
+												title="Restore display defaults (map, markers, colours)"
+												onclick={(e) => {
+													e.preventDefault();
+													e.stopPropagation();
+													onResetDashboard();
+												}}
 											>
 												<ControlIcon name="reset" />
 											</button>
 										{/if}
-									</header>
-									<div class="grid gap-3">
-										<ResponsivePicker
-											label="View"
-											bind:value={
-												() => normalizeView(liveSettings.view),
-												(v: DashboardView) => onPatchSettings({ view: v })
-											}
-											options={[
-												{ value: 'race', label: 'Race view' },
-												{ value: 'recovery', label: 'Recovery control' },
-											]}
-										/>
-										<ResponsivePicker
-											label="Display speed in"
-											bind:value={
-												() => liveSettings.speedUnit,
-												(v: DetectionSettings['speedUnit']) =>
-													onPatchSettings({ speedUnit: v })
-											}
-											options={[
-												{
-													value: 'km/h',
-													label: 'Kilometres per hour',
-													shortLabel: 'km/h',
-												},
-												{ value: 'mph', label: 'Miles per hour', shortLabel: 'mph' },
-											]}
-										/>
-									</div>
-									<div class="space-y-1">
-										<SettingSwitch
-											label="Draw track outline"
-											maturity="beta"
-											description="Learned track outline from telemetry, saved per track."
-											checked={!!liveSettings.drawTrackOutline}
-											onChange={(v) => onPatchSettings({ drawTrackOutline: v })}
-										/>
-										<div
-											class="-mx-2 flex min-h-10 items-center gap-2 rounded-base px-2 transition-colors hover:bg-surface-300-700"
+										<Accordion.ItemIndicator
+											class="settings-section-chevron relative z-10 ms-auto inline-flex size-7 shrink-0 items-center justify-center pointer-events-none data-[state=open]:[&>svg]:rotate-180"
+											aria-hidden="true"
 										>
-											<div class="flex min-w-0 flex-1 items-center gap-1.5">
-												<span class="truncate text-sm leading-none font-semibold"
-													>Track outline colour</span
-												>
-												<SettingMaturityBadge maturity="beta" />
-											</div>
-											<input
-												class="h-8 w-10 cursor-pointer rounded-base border border-surface-300-700 bg-transparent p-0.5"
-												type="color"
-												aria-label="Track outline colour"
-												title="Track outline colour"
-												value={liveSettings.trackColour?.match(/^#[0-9a-fA-F]{6}$/)
-													? liveSettings.trackColour
-													: '#9aa8b0'}
-												oninput={(event) =>
-													onPatchSettings({
-														trackColour: event.currentTarget.value,
-													})}
+											<svg
+												class="size-4 shrink-0 transition"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="2"
+											>
+												<path d="m6 9 6 6 6-6" />
+											</svg>
+										</Accordion.ItemIndicator>
+									</SettingsSectionHeader>
+									<Accordion.ItemContent class="space-y-3 pt-3">
+										<div class="grid gap-3 @md:grid-cols-2">
+											<ResponsivePicker
+												label="View"
+												bind:value={
+													() => normalizeView(liveSettings.view),
+													(v: DashboardView) => onPatchSettings({ view: v })
+												}
+												options={[
+													{ value: 'race', label: 'Race view' },
+													{ value: 'recovery', label: 'Recovery control' },
+												]}
+											/>
+											<ResponsivePicker
+												label="Display speed in"
+												bind:value={
+													() => liveSettings.speedUnit,
+													(v: DetectionSettings['speedUnit']) =>
+														onPatchSettings({ speedUnit: v })
+												}
+												options={[
+													{
+														value: 'km/h',
+														label: 'Kilometres per hour',
+														shortLabel: 'km/h',
+													},
+													{ value: 'mph', label: 'Miles per hour', shortLabel: 'mph' },
+												]}
 											/>
 										</div>
-										{#if desktopBridge}
-											<SettingSwitch
-												label="Hide to tray with Device view"
-												maturity="new"
-												description="Minimise and close keep Device view running in the system tray."
-												checked={!!liveSettings.hideToTray}
-												onChange={(v) => onPatchSettings({ hideToTray: v })}
-											/>
-										{/if}
-										{#if import.meta.env.DEV}
-											<SettingSwitch
-												label="Demo mode"
-												maturity="dev"
-												description="Simulated cars. Live feed pauses while demo is on."
-												checked={snapshotMode === 'demo'}
-												onChange={onToggleDemo}
-												disabled={demoPending}
-											/>
-										{/if}
-									</div>
-									<div
-										class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-surface-700-300"
-										title="%AppData%\WreckScope\ (settings, caches, wreckscope.db, …)"
-									>
-										<p>
-											WreckScope data
-											<span class="font-mono">{formatDataDirBytes(dataDirBytes)}</span>
-											on disk
-										</p>
-										{#if desktopBridge}
-											<button
-												type="button"
-												class="btn preset-outlined-surface-500 text-xs"
-												onclick={() => onOpenDataDir()}
-											>
-												Open data folder
-											</button>
-										{/if}
-									</div>
-								</section>
-							</div>
-
-							<div class="min-w-0 space-y-6">
-								<section
-									class="@container min-w-0 space-y-3 {settingsSecondary
-										? 'opacity-55'
-										: ''}"
+										<div class="space-y-1">
+											{#if desktopBridge}
+												<SettingSwitch
+													label="Hide to tray with Device view"
+													maturity="new"
+													description="Minimise and close keep Device view running in the system tray."
+													checked={!!liveSettings.hideToTray}
+													onChange={(v) => onPatchSettings({ hideToTray: v })}
+													showReset={!!liveSettings.hideToTray}
+													onReset={() => onPatchSettings({ hideToTray: false })}
+												/>
+											{/if}
+											{#if import.meta.env.DEV}
+												<SettingSwitch
+													label="Demo mode"
+													maturity="dev"
+													description="Simulated cars. Live feed pauses while demo is on."
+													checked={snapshotMode === 'demo'}
+													onChange={onToggleDemo}
+													disabled={demoPending}
+												/>
+											{/if}
+										</div>
+										<div
+											class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-surface-700-300"
+											title="%AppData%\WreckScope\ (settings, caches, wreckscope.db, …)"
+										>
+											<p>
+												WreckScope data
+												<span class="font-mono">{formatDataDirBytes(dataDirBytes)}</span>
+												on disk
+											</p>
+											{#if desktopBridge}
+												<button
+													type="button"
+													class="btn preset-outlined-surface-500 text-xs"
+													onclick={() => onOpenDataDir()}
+												>
+													Open data folder
+												</button>
+											{/if}
+										</div>
+									</Accordion.ItemContent>
+								</Accordion.Item>
+								<Accordion.Item
+									value="map"
+									class="settings-accordion-item min-w-0 {settingsSecondary ? 'opacity-55' : ''}"
 								>
-									<header
-										class="flex items-center gap-2 border-b border-surface-300-700/60 pb-1.5 text-sm font-semibold"
-									>
-										Alerts &amp; detection
+									<SettingsSectionHeader>
+										<Accordion.ItemTrigger
+											class="settings-section-hit absolute inset-0 z-0"
+											aria-label="Expand or collapse Map"
+										></Accordion.ItemTrigger>
+										<span class="relative z-10 pointer-events-none text-sm font-semibold leading-none">Map</span>
+										<Accordion.ItemIndicator
+											class="settings-section-chevron relative z-10 ms-auto inline-flex size-7 shrink-0 items-center justify-center pointer-events-none data-[state=open]:[&>svg]:rotate-180"
+											aria-hidden="true"
+										>
+											<svg
+												class="size-4 shrink-0 transition"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="2"
+											>
+												<path d="m6 9 6 6 6-6" />
+											</svg>
+										</Accordion.ItemIndicator>
+									</SettingsSectionHeader>
+									<Accordion.ItemContent class="space-y-3 pt-3">
+										<div class="space-y-1">
+											<SettingSwitch
+												label="Draw track"
+												maturity="beta"
+												description="Show the learned asphalt on the map. Off clears it."
+												checked={!!liveSettings.drawTrackOutline}
+												onChange={(v) =>
+													onPatchSettings(
+														v
+															? { drawTrackOutline: true }
+															: {
+																	drawTrackOutline: false,
+																	hideLearningOutline: false,
+																},
+													)}
+												showReset={!!liveSettings.drawTrackOutline}
+												onReset={() =>
+													onPatchSettings({
+														drawTrackOutline: false,
+														hideLearningOutline: false,
+													})}
+											/>
+											{#if liveSettings.drawTrackOutline}
+												<div class="settings-nest" role="group" aria-label="Draw track options">
+													<SettingSwitch
+														nested
+														label="Show learning outline"
+														maturity="beta"
+														description="Edge stroke and learn HUD on top of the asphalt fill."
+														checked={!liveSettings.hideLearningOutline}
+														onChange={(v) =>
+															onPatchSettings({ hideLearningOutline: !v })}
+														showReset={!!liveSettings.hideLearningOutline}
+														onReset={() =>
+															onPatchSettings({ hideLearningOutline: false })}
+													/>
+													<div
+														class="flex min-h-9 min-w-0 items-center gap-2 rounded-base px-1.5 py-0.5 transition-colors hover:bg-surface-300-700/60"
+													>
+														<div class="flex min-w-0 flex-1 items-center gap-1">
+															<span
+																class="truncate text-xs leading-none font-medium text-surface-700-200"
+																>Track colour</span
+															>
+															{#if (liveSettings.trackColour || '').trim()}
+																<button
+																	type="button"
+																	class="btn-icon preset-ghost size-5 shrink-0"
+																	aria-label="Reset track colour"
+																	title="Reset track colour"
+																	onclick={() => onPatchSettings({ trackColour: '' })}
+																>
+																	<ControlIcon name="reset" />
+																</button>
+															{/if}
+															<SettingMaturityBadge maturity="beta" />
+														</div>
+														<ThemedColorPicker
+															label="Track colour"
+															bind:value={
+																() => colourOr(liveSettings.trackColour, '#9aa8b0e0'),
+																(hex: string) => onPatchSettings({ trackColour: hex })
+															}
+														/>
+													</div>
+												</div>
+											{/if}
+											<SettingSwitch
+												label="Show trails"
+												maturity="beta"
+												description="Car trail polylines on the map."
+												checked={!liveSettings.hideTrails}
+												onChange={(v) => onPatchSettings({ hideTrails: !v })}
+												showReset={!!liveSettings.hideTrails}
+												onReset={() => onPatchSettings({ hideTrails: false })}
+											/>
+											{#if !liveSettings.hideTrails}
+												<div class="settings-nest" role="group" aria-label="Trail options">
+													<div class="settings-pair">
+														<NumberSetting
+															nested
+															label="Opacity"
+															maturity="beta"
+															unit="%"
+															min={5}
+															max={100}
+															bind:value={
+																() =>
+																	liveSettings.trailOpacityPct ??
+																	defaults.trailOpacityPct ??
+																	100,
+																(v: number) => onPatchSettings({ trailOpacityPct: v })
+															}
+															help="How strong car trails paint."
+															showReset={
+																(liveSettings.trailOpacityPct ??
+																	defaults.trailOpacityPct ??
+																	100) !== (defaults.trailOpacityPct ?? 100)
+															}
+															onReset={() =>
+																onPatchSettings({
+																	trailOpacityPct: defaults.trailOpacityPct ?? 100,
+																})}
+														/>
+														<NumberSetting
+															nested
+															label="Length"
+															maturity="beta"
+															unit="m"
+															min={200}
+															max={4000}
+															step={10}
+															bind:value={
+																() =>
+																	liveSettings.trailLengthM ??
+																	defaults.trailLengthM ??
+																	800,
+																(v: number) => onPatchSettings({ trailLengthM: v })
+															}
+															help="Trail length behind each car (metres)."
+															showReset={
+																(liveSettings.trailLengthM ??
+																	defaults.trailLengthM ??
+																	800) !== (defaults.trailLengthM ?? 800)
+															}
+															onReset={() =>
+																onPatchSettings({
+																	trailLengthM: defaults.trailLengthM ?? 800,
+																})}
+														/>
+													</div>
+												</div>
+											{/if}
+										</div>
+									</Accordion.ItemContent>
+								</Accordion.Item>
+								<Accordion.Item
+									value="markers"
+									class="settings-accordion-item min-w-0 {settingsSecondary ? 'opacity-55' : ''}"
+								>
+									<SettingsSectionHeader>
+										<Accordion.ItemTrigger
+											class="settings-section-hit absolute inset-0 z-0"
+											aria-label="Expand or collapse Markers"
+										></Accordion.ItemTrigger>
+										<span class="relative z-10 pointer-events-none text-sm font-semibold leading-none">Markers</span>
+										<Accordion.ItemIndicator
+											class="settings-section-chevron relative z-10 ms-auto inline-flex size-7 shrink-0 items-center justify-center pointer-events-none data-[state=open]:[&>svg]:rotate-180"
+											aria-hidden="true"
+										>
+											<svg
+												class="size-4 shrink-0 transition"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="2"
+											>
+												<path d="m6 9 6 6 6-6" />
+											</svg>
+										</Accordion.ItemIndicator>
+									</SettingsSectionHeader>
+									<Accordion.ItemContent class="space-y-1.5 pt-2">
+										<div class="grid grid-cols-2 gap-1.5">
+											<MarkerOptionsPopover
+												kind="racer"
+												{liveSettings}
+												{defaults}
+												{onPatchSettings}
+											/>
+											<MarkerOptionsPopover
+												kind="medic"
+												{liveSettings}
+												{defaults}
+												{onPatchSettings}
+											/>
+										</div>
+										<MarkersCompositePreview {liveSettings} {defaults} />
+									</Accordion.ItemContent>
+								</Accordion.Item>
+								<Accordion.Item
+									value="colours"
+									class="settings-accordion-item min-w-0 {settingsSecondary ? 'opacity-55' : ''}"
+								>
+									<SettingsSectionHeader>
+										<Accordion.ItemTrigger
+											class="settings-section-hit absolute inset-0 z-0"
+											aria-label="Expand or collapse Colours"
+										></Accordion.ItemTrigger>
+										<span class="relative z-10 pointer-events-none text-sm font-semibold leading-none">Colours</span>
+										<Accordion.ItemIndicator
+											class="settings-section-chevron relative z-10 ms-auto inline-flex size-7 shrink-0 items-center justify-center pointer-events-none data-[state=open]:[&>svg]:rotate-180"
+											aria-hidden="true"
+										>
+											<svg
+												class="size-4 shrink-0 transition"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="2"
+											>
+												<path d="m6 9 6 6 6-6" />
+											</svg>
+										</Accordion.ItemIndicator>
+									</SettingsSectionHeader>
+									<Accordion.ItemContent class="space-y-3 pt-3">
+										<div class="grid gap-2 @md:grid-cols-2">
+											{#snippet colourRow(
+												label: string,
+												help: string,
+												value: string | undefined,
+												fallback: string,
+												patchKey:
+													| 'urgentColour'
+													| 'warningColour'
+													| 'sectorColour'
+													| 'finishColour'
+													| 'startColour',
+											)}
+												<div
+													class="flex min-h-10 items-center gap-2 rounded-base px-1.5 py-1 transition-colors hover:bg-surface-300-700/60"
+												>
+													<div class="flex min-w-0 flex-1 items-center gap-1.5">
+														<span class="truncate text-sm font-semibold">{label}</span>
+														{#if colourDirty(value, fallback)}
+															<button
+																type="button"
+																class="btn-icon preset-ghost size-6 shrink-0"
+																aria-label="Reset {label}"
+																title="Reset {label}"
+																onclick={() =>
+																	onPatchSettings({
+																		[patchKey]: defaults[patchKey],
+																	} as Partial<DetectionSettings>)}
+															>
+																<ControlIcon name="reset" />
+															</button>
+														{/if}
+														<span data-setting-help class="relative z-10 inline-flex">
+															<FieldHelp {label} text={help} />
+														</span>
+														<SettingMaturityBadge maturity="beta" />
+													</div>
+													<ThemedColorPicker
+														{label}
+														bind:value={
+															() => colourOr(value, fallback),
+															(hex: string) =>
+																onPatchSettings({
+																	[patchKey]: hex,
+																} as Partial<DetectionSettings>)
+														}
+													/>
+												</div>
+											{/snippet}
+											{@render colourRow(
+												'Urgent',
+												'Alert cars on the map.',
+												liveSettings.urgentColour,
+												defaults.urgentColour || '#f85e63',
+												'urgentColour',
+											)}
+											{@render colourRow(
+												'Warning',
+												'Caution cars on the map.',
+												liveSettings.warningColour,
+												defaults.warningColour || '#ffc66e',
+												'warningColour',
+											)}
+											{@render colourRow(
+												'Sector',
+												'S1 / S2 ticks — colour and opacity.',
+												liveSettings.sectorColour,
+												defaults.sectorColour || '#9ca6adb3',
+												'sectorColour',
+											)}
+											{@render colourRow(
+												'Finish',
+												'FINISH / START-FINISH ticks.',
+												liveSettings.finishColour,
+												defaults.finishColour || '#ff6268e6',
+												'finishColour',
+											)}
+											{@render colourRow(
+												'Start',
+												'RACE START ticks.',
+												liveSettings.startColour,
+												defaults.startColour || '#5ec8ffe6',
+												'startColour',
+											)}
+										</div>
+									</Accordion.ItemContent>
+								</Accordion.Item>
+								<Accordion.Item
+									value="alerts"
+									class="settings-accordion-item min-w-0 {settingsSecondary ? 'opacity-55' : ''}"
+								>
+									<SettingsSectionHeader>
+										<Accordion.ItemTrigger
+											class="settings-section-hit absolute inset-0 z-0"
+											aria-label="Expand or collapse Alerts"
+										></Accordion.ItemTrigger>
+										<span class="relative z-10 pointer-events-none text-sm font-semibold leading-none">Alerts</span>
 										{#if detectionChanged}
 											<button
 												type="button"
-												class="btn-icon preset-ghost size-7"
+												class="btn-icon preset-ghost relative z-10 size-7 shrink-0"
 												aria-label="Restore default detection settings"
 												title="Restore defaults"
-												onclick={onResetDetection}
+												onclick={(e) => {
+													e.preventDefault();
+													e.stopPropagation();
+													onResetDetection();
+												}}
 											>
 												<ControlIcon name="reset" />
 											</button>
 										{/if}
-									</header>
-									<div class="grid grid-cols-1 gap-3">
-										<NumberSetting
-											label="Caution after"
-											unit="sec"
-											min={0.5}
-											max={60}
-											bind:value={
-												() => liveSettings.cautionSeconds,
-												(v: number) => onPatchSettings({ cautionSeconds: v })
-											}
-											help="Seconds before a possible stuck caution."
-										/>
-										<NumberSetting
-											label="Recovery alert after"
-											unit="sec"
-											min={(liveSettings.cautionSeconds ?? 0.5) + 0.5}
-											max={180}
-											bind:value={
-												() => liveSettings.alertSeconds,
-												(v: number) => onPatchSettings({ alertSeconds: v })
-											}
-											invalid={liveSettings.alertSeconds <
-												liveSettings.cautionSeconds + 0.5}
-											help="At least 0.5s above caution."
-										/>
-										<NumberSetting
-											label="Slow below"
-											unit="km/h"
-											min={0.5}
-											max={20}
-											bind:value={
-												() => liveSettings.speedThreshold,
-												(v: number) => onPatchSettings({ speedThreshold: v })
-											}
-											help="Below this counts as slow/stopped."
-										/>
-									</div>
-									{#if liveSettings.alertSeconds < liveSettings.cautionSeconds + 0.5}
-										<p role="alert" class="text-xs text-error-700-300">
-											Recovery delay must be at least 0.5s above caution.
-										</p>
-									{/if}
-									<div class="space-y-1">
-										<SettingSwitch
-											label="Mute alert sound"
-											description="Mute on every connected dashboard."
-											checked={!!liveSettings.muteAlertSound}
-											onChange={(v) => onPatchSettings({ muteAlertSound: v })}
-										/>
-										<SettingSwitch
-											label="Hide AI drivers"
-											description="Hide bots from map, standings, and alerts."
-											checked={!!liveSettings.hideBots}
-											onChange={(v) => onPatchSettings({ hideBots: v })}
-										/>
-									</div>
-								</section>
-							</div>
+										<Accordion.ItemIndicator
+											class="settings-section-chevron relative z-10 ms-auto inline-flex size-7 shrink-0 items-center justify-center pointer-events-none data-[state=open]:[&>svg]:rotate-180"
+											aria-hidden="true"
+										>
+											<svg
+												class="size-4 shrink-0 transition"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="2"
+											>
+												<path d="m6 9 6 6 6-6" />
+											</svg>
+										</Accordion.ItemIndicator>
+									</SettingsSectionHeader>
+									<Accordion.ItemContent class="space-y-3 pt-3">
+										<div class="grid gap-3 @md:grid-cols-2">
+											<NumberSetting
+												label="Caution after"
+												unit="sec"
+												min={0.5}
+												max={60}
+												step={0.5}
+												bind:value={
+													() => liveSettings.cautionSeconds,
+													(v: number) => onPatchSettings({ cautionSeconds: v })
+												}
+												help="Seconds before a possible stuck caution."
+												showReset={liveSettings.cautionSeconds !== defaults.cautionSeconds}
+												onReset={() =>
+													onPatchSettings({
+														cautionSeconds: defaults.cautionSeconds,
+													})}
+											/>
+											<NumberSetting
+												label="Recovery alert after"
+												unit="sec"
+												min={(liveSettings.cautionSeconds ?? 0.5) + 0.5}
+												max={180}
+												step={0.5}
+												bind:value={
+													() => liveSettings.alertSeconds,
+													(v: number) => onPatchSettings({ alertSeconds: v })
+												}
+												invalid={liveSettings.alertSeconds <
+													liveSettings.cautionSeconds + 0.5}
+												help="At least 0.5s above caution."
+												showReset={liveSettings.alertSeconds !== defaults.alertSeconds}
+												onReset={() =>
+													onPatchSettings({ alertSeconds: defaults.alertSeconds })}
+											/>
+											<NumberSetting
+												label="Slow below"
+												unit="km/h"
+												min={0.5}
+												max={20}
+												step={0.5}
+												bind:value={
+													() => liveSettings.speedThreshold,
+													(v: number) => onPatchSettings({ speedThreshold: v })
+												}
+												help="Below this counts as slow/stopped."
+												showReset={liveSettings.speedThreshold !== defaults.speedThreshold}
+												onReset={() =>
+													onPatchSettings({
+														speedThreshold: defaults.speedThreshold,
+													})}
+											/>
+										</div>
+										{#if liveSettings.alertSeconds < liveSettings.cautionSeconds + 0.5}
+											<p role="alert" class="text-xs text-error-700-300">
+												Recovery delay must be at least 0.5s above caution.
+											</p>
+										{/if}
+										<div class="space-y-1">
+											<SettingSwitch
+												label="Mute alert sound"
+												description="Mute on every connected dashboard."
+												checked={!!liveSettings.muteAlertSound}
+												onChange={(v) => onPatchSettings({ muteAlertSound: v })}
+												showReset={!!liveSettings.muteAlertSound}
+												onReset={() => onPatchSettings({ muteAlertSound: false })}
+											/>
+											<SettingSwitch
+												label="Hide AI drivers"
+												description="Hide bots from map, standings, and alerts."
+												checked={!!liveSettings.hideBots}
+												onChange={(v) => onPatchSettings({ hideBots: v })}
+												showReset={!!liveSettings.hideBots}
+												onReset={() => onPatchSettings({ hideBots: false })}
+											/>
+										</div>
+									</Accordion.ItemContent>
+								</Accordion.Item>
+								</Accordion>
+
 						</div>
 					</div>
 					{#if notice}
@@ -605,8 +1004,73 @@
 </Dialog>
 
 <style>
+	/* Accordion mechanics only — visual chrome is SettingsSectionHeader. */
+	:global(.settings-accordion [data-scope='accordion'][data-part='item']),
+	:global(.settings-accordion [data-scope='accordion'][data-part='item-content']) {
+		padding: 0;
+		margin: 0;
+	}
+	:global(
+		.settings-accordion [data-scope='accordion'][data-part='item-content'][hidden]
+	),
+	:global(
+		.settings-accordion
+			[data-scope='accordion'][data-part='item-content'][data-state='closed']
+	) {
+		display: none !important;
+	}
+	:global(.settings-accordion [data-scope='accordion'][data-part='item-trigger']) {
+		border: 0;
+		background: transparent !important;
+		box-shadow: none !important;
+		overflow: visible;
+		padding: 0;
+		margin: 0;
+		min-height: 0;
+		line-height: inherit;
+		color: inherit !important;
+	}
+	:global(.settings-section-hit) {
+		width: 100%;
+		height: 100%;
+		cursor: pointer;
+		border-radius: inherit;
+		outline: none;
+	}
+	:global(.settings-section-hit:focus-visible) {
+		outline: 2px solid color-mix(in oklab, var(--color-primary-500) 70%, transparent);
+		outline-offset: 2px;
+	}
+	:global(.settings-section-chevron) {
+		color: var(--color-surface-600-400);
+	}
+
 	.settings-try-count {
 		background: light-dark(var(--color-primary-500), var(--color-primary-400));
 		color: light-dark(var(--color-surface-50), var(--color-surface-950));
+	}
+
+	/* Flat nested rows — indent only, no card chrome. */
+	.settings-nest {
+		display: flex;
+		flex-direction: column;
+		gap: 0.1rem;
+		margin-block: 0.1rem 0.2rem;
+		margin-inline-start: 0.75rem;
+		padding: 0;
+		border: 0;
+		background: transparent;
+	}
+
+	.settings-pair {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 0.35rem;
+	}
+
+	/* Slightly smaller Settings slider thumbs. */
+	:global(.settings-dialog [data-scope='slider'][data-part='thumb']) {
+		width: 0.875rem;
+		height: 0.875rem;
 	}
 </style>

@@ -53,3 +53,31 @@ func TestLoadDropsLegacyLayoutField(t *testing.T) {
 		t.Fatalf("layout should not round-trip: %s", raw)
 	}
 }
+
+func TestMedicColourRoundTrip(t *testing.T) {
+	t.Parallel()
+	const want = "#ff6644ff"
+	in := Default()
+	in.MedicColour = want
+	got := Normalize(in, Default())
+	if got.MedicColour != want {
+		t.Fatalf("Normalize MedicColour = %q, want %q", got.MedicColour, want)
+	}
+	raw, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded Settings
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	again := Normalize(decoded, Default())
+	if again.MedicColour != want {
+		t.Fatalf("JSON round-trip MedicColour = %q, want %q (raw=%s)", again.MedicColour, want, raw)
+	}
+	// Legacy JSON without medicColour fills brand default.
+	legacy := Normalize(Settings{}, Default())
+	if legacy.MedicColour != "#4fd1c5" {
+		t.Fatalf("legacy MedicColour = %q, want brand default", legacy.MedicColour)
+	}
+}

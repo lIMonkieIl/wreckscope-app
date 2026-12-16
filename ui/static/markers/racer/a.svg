@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-14 -14 28 28" data-place-dy="1">
+  <!-- Chevron — body only; place # drawn by map -->
+  <path fill="currentColor" d="M0 -12.5 L10 10 L3.4 10 L0 1.6 L-3.4 10 L-10 10 Z"/>
+</svg>

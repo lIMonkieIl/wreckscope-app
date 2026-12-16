@@ -384,7 +384,7 @@ export interface TrackLearn {
     "bakeCount"?: number;
 
     /**
-     * Durable sectors per LearnStoreID (survive raceEpoch).
+     * Durable sectors per LearnStoreID (survive raceEpoch; load on SetTrack).
      */
     "sectorLocked"?: boolean;
     "sectorHasFinish"?: boolean;

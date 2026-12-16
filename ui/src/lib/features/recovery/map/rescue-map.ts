@@ -15,6 +15,19 @@ import {
 import { ackTrackLearnRevision } from '../client';
 import { displaySpeed } from '../speed';
 import type { RaceDetails, RecoveryCar, SpeedUnit, TelemetrySnapshot } from '../telemetry';
+import {
+	MEDIC_MARKER_COLOUR,
+	PLACE_MARKER_COLOURS,
+	appendTintedMarkerBody,
+	getMarkerEntry,
+	medicCrossPath,
+	medicCrossStrokeWidth,
+	normalizeMarkerOpacityPct,
+	normalizeMarkerOverlayOffset,
+	normalizeMarkerSizePct,
+	normalizeMarkerStyle,
+	racerPlaceDy,
+} from './map-markers';
 
 type Point = { x: number; y?: number; z: number };
 
@@ -121,10 +134,56 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		mapExit = element<HTMLButtonElement>('mapExit');
 	const listeners = new AbortController(),
 		{ signal } = listeners;
-	// Medic marker teal (local You stays sky blue).
-	const medicFill = '#4fd1c5';
-	const medicElevated = '#1a8f84';
+	// Medic labels; body fill comes from settings.medicColour (self + others).
 	const medicLabel = '#8fe8df';
+	/** Fixed race places 1–3; P4+ use settings fieldColour. */
+	const PLACE_COLOURS = PLACE_MARKER_COLOURS;
+	const FIELD_TRAIL_SHADES = [
+		'#3aa890',
+		'#4a7a9a',
+		'#8a6a4a',
+		'#6a5a8a',
+		'#5a8a6a',
+		'#8a5a6a',
+		'#4a8a8a',
+		'#7a7a4a',
+	] as const;
+	function settingsHex(value: string | undefined, fallback: string) {
+		const v = (value || '').trim();
+		return /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(v) ? v : fallback;
+	}
+	/** Solid #RRGGBB for paints that ignore alpha (car bodies, trails). */
+	function hexRgb(value: string) {
+		const m = value.trim().match(/^#([0-9a-fA-F]{6})/);
+		return m ? `#${m[1]}` : value;
+	}
+	function hexAlpha(value: string, fallback = 1) {
+		const m = value.trim().match(/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})$/);
+		if (!m) return fallback;
+		return parseInt(m[1], 16) / 255;
+	}
+	/** Paint colour with alpha wired through (settings hex may be #RRGGBBAA). */
+	function paintOf(value: string, fallbackRgb: string): { rgb: string; a: number } {
+		const hex = settingsHex(value, fallbackRgb);
+		return { rgb: hexRgb(hex), a: hexAlpha(hex, 1) };
+	}
+	function placePaint(place: number, field: string): { rgb: string; a: number } {
+		if (place >= 1 && place <= 3) return { rgb: PLACE_COLOURS[place - 1], a: 1 };
+		return paintOf(field, '#45d4ac');
+	}
+	function trailShadeForSlot(slot: number, place: number, field: string): { rgb: string; a: number } {
+		if (place >= 1 && place <= 3) return { rgb: PLACE_COLOURS[place - 1], a: 1 };
+		const fieldPaint = paintOf(field, '#45d4ac');
+		// Stable shade keeps field alpha so opacity slider applies to P4+ trails.
+		const shade = FIELD_TRAIL_SHADES[slot % FIELD_TRAIL_SHADES.length];
+		return shade ? { rgb: shade, a: fieldPaint.a } : fieldPaint;
+	}
+	function clearLearnPaint(learnLayer: SVGGElement) {
+		learnLayer.querySelector('[data-road=bake]')?.remove();
+		learnLayer.querySelector('[data-road=fill]')?.remove();
+		learnLayer.querySelector('[data-road=edge]')?.remove();
+		learnLayer.querySelector('defs[data-road=bake-defs]')?.remove();
+	}
 	let latest: TelemetrySnapshot | null = null,
 		unrecoverable: ReadonlySet<string> = new Set(),
 		medicSlots: ReadonlySet<number> = new Set(),
@@ -476,23 +535,23 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			refreshSectorMarks(true);
 		}
 	}
-	/** Bottom → top: road/bake under trails under features under car markers/labels. */
+	/** Bottom → top: road/bake → features → trails → cars (pass 2: trails above sectors, under cars). */
 	function ensureMapPaintOrder() {
 		const learn = element<SVGGElement>('trackLearnLayer');
 		const trails = element<SVGGElement>('pathLayer');
 		const features = element<SVGGElement>('trackFeatureLayer');
 		const cars = element<SVGGElement>('carLayer');
-		mapSVG.append(learn, trails, features, cars);
+		mapSVG.append(learn, features, trails, cars);
 	}
-	function ensureRoadPaths(learnLayer: SVGGElement, colour: string) {
+	function ensureRoadPaths(learnLayer: SVGGElement, colour: string, fillOpacity: number, withEdge: boolean) {
 		let fillEl = learnLayer.querySelector('[data-road=fill]') as SVGPathElement | null;
 		let edgeEl = learnLayer.querySelector('[data-road=edge]') as SVGPathElement | null;
 		if (!fillEl) {
 			fillEl = node('path', {
 				'data-road': 'fill',
 				fill: colour,
-				// Map cleanup pass 1: soft fill so trails/features stay readable underlay/over.
-				'fill-opacity': '0.88',
+				// Map cleanup pass 1: soft fill; alpha from track colour when set.
+				'fill-opacity': String(fillOpacity),
 				'fill-rule': 'nonzero',
 				stroke: 'none',
 			}) as SVGPathElement;
@@ -500,8 +559,11 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		} else if (fillEl.parentNode !== learnLayer) {
 			learnLayer.append(fillEl);
 		}
-		fillEl.setAttribute('fill-opacity', '0.88');
-		if (!edgeEl) {
+		fillEl.setAttribute('fill-opacity', String(fillOpacity));
+		if (!withEdge) {
+			edgeEl?.remove();
+			edgeEl = null;
+		} else if (!edgeEl) {
 			edgeEl = node('path', {
 				'data-road': 'edge',
 				fill: 'none',
@@ -523,7 +585,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		}
 		// smoke15: never hide SVG for bake — always keep fill/edge paintable.
 		fillEl.removeAttribute('display');
-		edgeEl.removeAttribute('display');
+		edgeEl?.removeAttribute('display');
 		return { fillEl, edgeEl };
 	}
 	/**
@@ -694,6 +756,13 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			return;
 		}
 		const now = performance.now();
+		// Pass 2i: trail retention from settings (metres → sample cap at ~1.8 m spacing).
+		const trailLenRaw = Number(latest?.settings.trailLengthM);
+		const trailLengthM =
+			Number.isFinite(trailLenRaw) && trailLenRaw >= 200 && trailLenRaw <= 4000
+				? trailLenRaw
+				: 800;
+		const trailSampleCap = Math.max(80, Math.min(2500, Math.round(trailLengthM / 1.8)));
 		for (const c of cars) {
 			if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) continue;
 			let h = trackSamples.get(c.slot) || [];
@@ -705,9 +774,9 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			}
 			if (!last || Math.hypot(c.x - last.x, c.z - last.z) > 1.8) {
 				h.push({ x: c.x, y: c.y, z: c.z });
-				if (h.length > 220) h.shift();
-				trackSamples.set(c.slot, h);
 			}
+			if (h.length > trailSampleCap) h = h.slice(h.length - trailSampleCap);
+			trackSamples.set(c.slot, h);
 			if (c.orientation) {
 				const [qx, qy, qz, qw] = c.orientation;
 				const forwardX = 2 * (qx * qz + qw * qy);
@@ -798,52 +867,101 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		const learnLayer = element<SVGGElement>('trackLearnLayer');
 		learnLayer.setAttribute('transform', layerXF);
 		path.setAttribute('transform', layerXF);
-		const outlineOn = !!(trackRibbons.length && latest?.settings.drawTrackOutline);
-		// Trails: quiet racing-line underlay when asphalt is on (map cleanup pass 1).
-		path.setAttribute(
-			'opacity',
-			hasAlert ? '.10' : outlineOn ? (elevated ? '.16' : '.10') : elevated ? '.65' : '.34',
+		// Master draw flag from settings only — ribbons may be omitted after ack while
+		// cachedRoadSilhouette / heldTrackLearn still hold last-good asphalt.
+		const wantDraw = !!latest?.settings.drawTrackOutline;
+		const wantTrails = !latest?.settings.hideTrails;
+		const learningOutline = wantDraw && !latest?.settings.hideLearningOutline;
+		const medicPaint = paintOf(
+			latest?.settings.medicColour || '',
+			MEDIC_MARKER_COLOUR,
 		);
+		const urgentPaint = paintOf(latest?.settings.urgentColour || '', '#f85e63');
+		const warningPaint = paintOf(latest?.settings.warningColour || '', '#ffc66e');
+		const sectorColour = settingsHex(latest?.settings.sectorColour, '#9ca6adb3');
+		const finishColour = settingsHex(latest?.settings.finishColour, '#ff6268e6');
+		const startColour = settingsHex(latest?.settings.startColour, '#5ec8ffe6');
+		// Pass 2i: trail opacity from settings. Apply on strokes (not only the layer)
+		// so the % control always matches what you see.
+		const trailPctRaw = Number(latest?.settings.trailOpacityPct);
+		const trailPct =
+			Number.isFinite(trailPctRaw) && trailPctRaw >= 1 && trailPctRaw <= 100
+				? trailPctRaw / 100
+				: 1;
+		const trailLayerOp = hasAlert ? 0.55 : 1;
+		path.setAttribute('opacity', String(trailLayerOp));
+		const placeBySlot = new Map<number, number>();
+		for (const c of cars) {
+			if (Number.isFinite(c.place) && c.place > 0) placeBySlot.set(c.slot, c.place);
+		}
 		// Pipeline C: paint last-good only on rAF — never Moore/learn here.
-		// Phase E: optional bake overlay under SVG; never hide live fill/edge.
-		const colour =
-			(latest?.settings.trackColour || '').trim() || 'var(--map-label)';
-		if (outlineOn && cachedRoadSilhouette) {
-			const { fillEl, edgeEl } = ensureRoadPaths(learnLayer, colour);
+		// Phase E: bake under solid SVG fill. Track alpha goes on the whole learn
+		// layer so fill + bake fade together — never translucent fill over bake
+		// (that made stamp/bake edges look brushy/frayed).
+		const trackRaw = settingsHex(latest?.settings.trackColour, '');
+		const colour = trackRaw ? hexRgb(trackRaw) : 'var(--map-label)';
+		const roadOpacity = trackRaw ? hexAlpha(trackRaw, 0.88) : 0.88;
+		if (wantDraw && cachedRoadSilhouette) {
+			const { fillEl, edgeEl } = ensureRoadPaths(
+				learnLayer,
+				colour,
+				1, // solid fill; opacity on learnLayer
+				learningOutline,
+			);
 			fillEl.setAttribute('fill', colour);
+			fillEl.setAttribute('fill-opacity', '1');
 			if (fillEl.getAttribute('d') !== cachedRoadSilhouette.fill)
 				fillEl.setAttribute('d', cachedRoadSilhouette.fill);
-			if (cachedRoadSilhouette.edge && edgeEl.getAttribute('d') !== cachedRoadSilhouette.edge)
+			if (
+				learningOutline &&
+				edgeEl &&
+				cachedRoadSilhouette.edge &&
+				edgeEl.getAttribute('d') !== cachedRoadSilhouette.edge
+			)
 				edgeEl.setAttribute('d', cachedRoadSilhouette.edge);
+			learnLayer.setAttribute('opacity', String(roadOpacity));
+		} else if (!wantDraw) {
+			// Master Draw track off: must clear learning paint (trails stay).
+			clearLearnPaint(learnLayer);
+			learnLayer.removeAttribute('opacity');
+		} else {
+			learnLayer.setAttribute('opacity', String(roadOpacity));
 		}
-		if (outlineOn && !elevated && heldBake && bakeOverlayReady(heldBake, { bakeReady: true })) {
+		// wantDraw but no silhouette yet: leave layer alone (do not clear last-good).
+		if (wantDraw && !elevated && heldBake && bakeOverlayReady(heldBake, { bakeReady: true })) {
 			ensureBakeOverlay(learnLayer, colour, heldBake);
+		} else if (!wantDraw) {
+			// already cleared above
 		} else {
 			learnLayer.querySelector('[data-road=bake]')?.remove();
 			learnLayer.querySelector('defs[data-road=bake-defs]')?.remove();
 		}
 		ensureMapPaintOrder();
-		// Outline off with no last-good: leave layer alone (never clear mid-race).
 		if (now - lastTrackRender > 250 || lastTrackRender === 0) {
 			path.replaceChildren();
-			for (const [slot, h] of trackSamples) {
-				if (h.length < 2) continue;
-				const d = h
-					.map((v, i) => `${i ? 'L' : 'M'}${v.x.toFixed(1)},${depth(v).toFixed(1)}`)
-					.join(' ');
-				path.append(
-					node('path', {
-						d,
-						fill: 'none',
-						// Corridor on: cool muted strokes (not red) so road fill owns the look.
-						stroke: outlineOn
-							? ['#6a7a88', '#5c6e6a', '#7a7360', '#5a6578', '#6e5f72'][slot % 5]
-							: ['#cc494f', '#3c8f85', '#b99b47', '#556eaa', '#a66396'][slot % 5],
-						'stroke-width': outlineOn ? 0.28 : 1.25,
-						'stroke-opacity': outlineOn ? '0.14' : '1',
-						'vector-effect': 'non-scaling-stroke',
-					}),
-				);
+			if (wantTrails) {
+				for (const [slot, h] of trackSamples) {
+					if (h.length < 2) continue;
+					const place = placeBySlot.get(slot) || 0;
+					const trail = trailShadeForSlot(slot, place, latest?.settings.fieldColour || '');
+					// Trail opacity % × colour alpha (no extra asphalt dim).
+					const trailOp = Math.max(0, Math.min(1, trail.a * trailPct));
+					const d = h
+						.map((v, i) => `${i ? 'L' : 'M'}${v.x.toFixed(1)},${depth(v).toFixed(1)}`)
+						.join(' ');
+					path.append(
+						node('path', {
+							d,
+							fill: 'none',
+							// P1–3 match car place colours; P4+ stable field-tinted shades.
+							stroke: trail.rgb,
+							// Keep readable over asphalt (was 0.45 — nearly invisible).
+							'stroke-width': wantDraw ? 1.05 : 1.35,
+							'stroke-opacity': String(trailOp),
+							'vector-effect': 'non-scaling-stroke',
+						}),
+					);
+				}
 			}
 			lastTrackRender = now;
 		}
@@ -883,7 +1001,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		);
 		features.append(compass);
 		// Bottom-right learn HUD: sessions (bake trust unit) + confidence + bakes.
-		const learnHud = latest?.trackLearn;
+		const learnHud = learningOutline ? latest?.trackLearn : null;
 		if (learnHud?.trackId) {
 			// TrackConfidence is 0..1 only. Reject binCount-scale leaks (e.g. 16450).
 			const rawConf = Number(learnHud.confidence);
@@ -930,6 +1048,20 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			const [x1, y1] = point({ x: mark.x - px * half, z: mark.z - pz * half });
 			const [x2, y2] = point({ x: mark.x + px * half, z: mark.z + pz * half });
 			const [fx, fy] = point({ x: mark.x, z: mark.z });
+			const markColour =
+				mark.kind === 'sector'
+					? sectorColour
+					: mark.kind === 'start'
+						? startColour
+						: finishColour;
+			const markRgb = hexRgb(markColour);
+			const markOp = hexAlpha(markColour, 1);
+			const group = node('g', {
+				opacity: markOp,
+				'data-sector-track': mark.trackId,
+				'data-sector-index': String(mark.sectorIndex),
+				'data-sector-kind': mark.kind,
+			});
 			const tick = (stroke: string, strokeWidth: number) =>
 				node('line', {
 					x1,
@@ -939,31 +1071,26 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 					stroke,
 					'stroke-width': strokeWidth,
 					'stroke-linecap': 'round',
-					'data-sector-track': mark.trackId,
-					'data-sector-index': String(mark.sectorIndex),
-					'data-sector-kind': mark.kind,
 				});
-			features.append(tick('var(--map-canvas)', 5));
-			features.append(tick(mark.color, 2.5));
-			features.append(
+			group.append(tick('var(--map-canvas)', 5));
+			group.append(tick(markRgb, 2.5));
+			group.append(
 				node(
 					'text',
 					{
 						x: fx + 12,
 						y: fy - 8,
-						fill: mark.color,
+						fill: markRgb,
 						'font-size': 11,
 						'font-weight': 'bold',
 						stroke: 'var(--map-canvas)',
 						'stroke-width': 3,
 						'paint-order': 'stroke',
-						'data-sector-track': mark.trackId,
-						'data-sector-index': String(mark.sectorIndex),
-						'data-sector-kind': mark.kind,
 					},
 					mark.label,
 				),
 			);
+			features.append(group);
 		}
 		refreshSectorMarks();
 		for (const mark of sectorMarks) featureMark(mark);
@@ -981,7 +1108,17 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		for (const slot of [...lastRealPose.keys()]) {
 			if (!liveSlots.has(slot) && !cars.some((c) => c.slot === slot)) lastRealPose.delete(slot);
 		}
-		for (const c of cars) {
+		// SVG later siblings paint on top: worse place first, better place above, self always top.
+		const markerDrawOrder = [...cars].sort((a, b) => {
+			const aSelf = isLocalDriver(a) ? 1 : 0;
+			const bSelf = isLocalDriver(b) ? 1 : 0;
+			if (aSelf !== bSelf) return aSelf - bSelf;
+			const ap = a.place > 0 ? a.place : 9999;
+			const bp = b.place > 0 ? b.place : 9999;
+			if (ap !== bp) return bp - ap;
+			return a.slot - b.slot;
+		});
+		for (const c of markerDrawOrder) {
 			const pose =
 				Number.isFinite(c.x) && Number.isFinite(c.z)
 					? lastRealPose.get(c.slot)
@@ -990,27 +1127,52 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			const [x, y] = point({ x: pose.x, y: c.y, z: pose.z });
 			const heading = pose.heading;
 			const local = isLocalDriver(c),
-				medic = !local && medicSlots.has(c.slot),
-				special = local || medic,
-				color = local
-					? '#59b7ff'
-					: medic
-						? medicFill
-						: c.state === 'alert'
-							? '#f85e63'
-							: c.state === 'caution'
-								? '#ffc66e'
-								: c.state === 'out'
-									? '#606769'
-									: '#45d4ac';
-			if (c.state === 'alert' || special) {
+				isMedic = medicSlots.has(c.slot),
+				selfMedic = local && isMedic,
+				otherMedic = !local && isMedic,
+				special = local || otherMedic || selfMedic;
+			const racerStyle = normalizeMarkerStyle(latest?.settings.racerMarkerStyle, 'b', 'racer');
+			const medicStyle = normalizeMarkerStyle(latest?.settings.medicMarkerStyle, 'a', 'medic');
+			const racerSize =
+				normalizeMarkerSizePct(latest?.settings.racerMarkerSizePct, 100) / 100;
+			const medicSize =
+				normalizeMarkerSizePct(latest?.settings.medicMarkerSizePct, 100) / 100;
+			const racerOpPct =
+				normalizeMarkerOpacityPct(latest?.settings.racerMarkerOpacityPct, 100) / 100;
+			const medicOpPct =
+				normalizeMarkerOpacityPct(latest?.settings.medicMarkerOpacityPct, 100) / 100;
+			const racerOverlaySize =
+				normalizeMarkerSizePct(latest?.settings.racerOverlaySizePct, 100) / 100;
+			const medicOverlaySize =
+				normalizeMarkerSizePct(latest?.settings.medicOverlaySizePct, 100) / 100;
+			const racerOverlayE = normalizeMarkerOverlayOffset(latest?.settings.racerOverlayOffsetE, 0);
+			const racerOverlayN = normalizeMarkerOverlayOffset(latest?.settings.racerOverlayOffsetN, 0);
+			const medicOverlayE = normalizeMarkerOverlayOffset(latest?.settings.medicOverlayOffsetE, 0);
+			const medicOverlayN = normalizeMarkerOverlayOffset(latest?.settings.medicOverlayOffsetN, 0);
+			const racerBodyOutline = !latest?.settings.racerMarkerHideOutline;
+			const medicBodyOutline = !latest?.settings.medicMarkerHideOutline;
+			const racerOutline = !latest?.settings.racerOverlayHideOutline;
+			const medicOutline = !latest?.settings.medicOverlayHideOutline;
+			const showRacerNumber = !latest?.settings.racerOverlayHide;
+			const showMedicCross = !latest?.settings.medicOverlayHide;
+			let paint: { rgb: string; a: number };
+			// All medics (including self) use Settings Medic colour.
+			if (selfMedic || otherMedic) paint = medicPaint;
+			else if (local) paint = { rgb: '#59b7ff', a: 1 };
+			else if (c.state === 'alert') paint = urgentPaint;
+			else if (c.state === 'caution') paint = warningPaint;
+			else if (c.state === 'out') paint = { rgb: '#606769', a: 1 };
+			else paint = placePaint(c.place || 0, latest?.settings.fieldColour || '');
+			const color = paint.rgb;
+			// Self: no halo. Alert others keep soft glow.
+			if (!local && c.state === 'alert') {
 				markers.append(
 					node('circle', {
 						cx: x,
 						cy: y,
-						r: special ? 28 : 21,
+						r: 21,
 						fill: color,
-						opacity: special ? 0.28 : 0.2,
+						opacity: 0.2 * paint.a,
 					}),
 				);
 			}
@@ -1019,22 +1181,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 					node('circle', { cx: x, cy: y, r: 25, fill: 'none', class: 'followed-driver-ring' }),
 				);
 			}
-			const marker = node('path', {
-				d: elevated
-					? wireframe(c, x, y)
-					: special
-						? 'M-8 -13 Q-8 -16 -5 -16 H5 Q8 -16 8 -13 V12 Q8 15 5 15 H-5 Q-8 15 -8 12 Z M-9 -7 H9 M-9 8 H9 M-11 -9 V-3 M11 -9 V-3 M-11 7 V12 M11 7 V12'
-						: 'M0 -11 L-7 8 L0 4 L7 8 Z',
-				transform: elevated
-					? ''
-					: `translate(${x} ${y}) rotate(${heading + (cameraAngle * 180) / Math.PI})`,
-				fill: elevated ? 'none' : color,
-				stroke: elevated ? color : '#fff',
-				'stroke-width':
-					special || c.slot === selectedSlot || c.slot === followedSlot ? 2.3 : 1,
-				'stroke-linejoin': 'round',
-			});
-			const opacity =
+			const dim =
 				hasAlert &&
 				!special &&
 				c.state !== 'alert' &&
@@ -1042,67 +1189,149 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 				c.slot !== followedSlot
 					? 0.28
 					: 1;
-			marker.setAttribute('opacity', String(opacity));
-			markers.append(marker);
-			if (elevated || special) {
-				const dot = node('path', {
-					d: elevated
-						? wireframe(c, x, y, true)
-						: 'M-2.5 -11a2.5,2.5 0 1,0 5,0a2.5,2.5 0 1,0 -5,0Z',
-					transform: elevated
-						? ''
-						: 'translate(' +
-							x +
-							' ' +
-							y +
-							') rotate(' +
-							(heading + (cameraAngle * 180) / Math.PI) +
-							')',
-					fill: '#fff',
-					stroke: '#163a50',
-					'stroke-width': 1,
+			const markScale = isMedic ? medicSize : racerSize;
+			const markOpPct = isMedic ? medicOpPct : racerOpPct;
+			const opacity = dim * paint.a * markOpPct;
+			const headingDeg = heading + (cameraAngle * 180) / Math.PI;
+			const markXF =
+				'translate(' +
+				x +
+				' ' +
+				y +
+				') rotate(' +
+				headingDeg +
+				') scale(' +
+				markScale +
+				')';
+			const markXFFlat =
+				'translate(' + x + ' ' + y + ') scale(' + markScale + ')';
+			let marker: SVGElement;
+			if (elevated && !isMedic) {
+				marker = node('path', {
+					d: wireframe(c, x, y),
+					fill: 'none',
+					stroke: color,
+					'stroke-width':
+						local || c.slot === selectedSlot || c.slot === followedSlot ? 2.3 : 1,
+					'stroke-linejoin': 'round',
+					opacity,
+				});
+				markers.append(marker);
+				markers.append(
+					node('path', {
+						d: wireframe(c, x, y, true),
+						fill: '#fff',
+						stroke: '#163a50',
+						'stroke-width': 1,
+						'pointer-events': 'none',
+						opacity,
+					}),
+				);
+			} else if (isMedic) {
+				// Medic SVG body + overlay cross; size/opacity from settings.
+				marker = node('circle', {
+					cx: x,
+					cy: y,
+					r: 11 * markScale,
+					fill: 'transparent',
+					stroke: 'none',
+					opacity,
+				});
+				markers.append(marker);
+				const g = node('g', {
+					transform: elevated ? markXFFlat : markXF,
 					'pointer-events': 'none',
 					opacity,
 				});
-				markers.append(dot);
-			}
-			if (special) {
-				const cross = node('g', {
-					transform: elevated
-						? 'translate(' + (x - 24) + ' ' + (y - 24) + ')'
-						: 'translate(' +
-							x +
-							' ' +
-							y +
-							') rotate(' +
-							(heading + (cameraAngle * 180) / Math.PI) +
-							')',
-					'pointer-events': 'none',
-				});
-				cross.append(
-					node('path', {
-						d: 'M-4 0 H4 M0 -4 V4',
-						fill: 'none',
+				const medicSvg = getMarkerEntry('medic', medicStyle)?.svg;
+				if (medicSvg) {
+					appendTintedMarkerBody(g, medicSvg, {
+						fill: color,
 						stroke: '#fff',
-						'stroke-width': 2.5,
-					}),
-				);
-				if (elevated)
-					cross.prepend(
-						node('circle', {
-							r: 8,
-							fill: local ? '#1467a5' : medicElevated,
+						strokeWidth: 1.6,
+						outline: medicBodyOutline,
+					});
+				}
+				const cross = showMedicCross ? medicCrossPath(medicStyle) : null;
+				if (cross) {
+					const crossG = node('g', {
+						transform:
+							'translate(' +
+							medicOverlayE +
+							' ' +
+							-medicOverlayN +
+							') scale(' +
+							medicOverlaySize +
+							')',
+					});
+					const baseCrossW = medicCrossStrokeWidth(medicStyle);
+					if (medicOutline) {
+						crossG.append(
+							node('path', {
+								d: cross,
+								fill: 'none',
+								stroke: '#163a50',
+								'stroke-width': baseCrossW + 2.2,
+								'stroke-linecap': 'round',
+							}),
+						);
+					}
+					crossG.append(
+						node('path', {
+							d: cross,
+							fill: 'none',
 							stroke: '#fff',
+							'stroke-width': baseCrossW,
+							'stroke-linecap': 'round',
 						}),
 					);
-				markers.append(cross);
+					g.append(crossG);
+				}
+				markers.append(g);
+			} else {
+				// Racer SVG body + place # (self non-medic included). Size/opacity from settings.
+				marker = node('g', {
+					transform: markXF,
+					opacity,
+				});
+				const racerSvg = getMarkerEntry('racer', racerStyle)?.svg;
+				if (racerSvg) {
+					appendTintedMarkerBody(marker, racerSvg, {
+						fill: color,
+						stroke: '#fff',
+						strokeWidth:
+							local || c.slot === selectedSlot || c.slot === followedSlot ? 2.3 : 1.4,
+						outline: racerBodyOutline,
+					});
+				}
+				if (showRacerNumber && c.place >= 1) {
+					const numAttrs: Record<string, string | number> = {
+						x: racerOverlayE,
+						y: racerPlaceDy(racerStyle) - racerOverlayN,
+						'text-anchor': 'middle',
+						'dominant-baseline': 'middle',
+						fill: '#fff',
+						'font-size': 9 * racerOverlaySize,
+						'font-weight': 'bold',
+						'font-family': 'Segoe UI,Arial',
+						'pointer-events': 'none',
+					};
+					if (racerOutline) {
+						numAttrs['paint-order'] = 'stroke';
+						numAttrs.stroke = '#163a50';
+						numAttrs['stroke-width'] = 2.2 * racerOverlaySize;
+					}
+					marker.append(node('text', numAttrs, String(c.place)));
+				}
+				markers.append(marker);
 			}
-			// Map cleanup pass 1: nameplates only for priority cars — bots stay icon+tooltip.
+			// Self: never nameplate. Others: priority labels only.
 			const showLabel =
-				special ||
-				c.slot === followedSlot ||
-				c.slot === selectedSlot ||
-				c.state === 'alert';
+				!local &&
+				(otherMedic ||
+					c.slot === followedSlot ||
+					c.slot === selectedSlot ||
+					c.state === 'alert');
 			if (showLabel) {
 				const nearRight = x > width - 110;
 				const label = node(
@@ -1111,7 +1340,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 						x: x + (nearRight ? (special ? -20 : -10) : special ? 20 : 10),
 						y: y + 4,
 						'text-anchor': nearRight ? 'end' : 'start',
-						fill: local ? '#83ceff' : medic ? medicLabel : 'var(--map-label)',
+						fill: otherMedic ? medicLabel : 'var(--map-label)',
 						'font-size': special ? 12 : 11,
 						'font-weight': special ? 'bold' : 'normal',
 						'paint-order': 'stroke',
@@ -1120,7 +1349,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 						'font-family': 'Segoe UI,Arial',
 						opacity,
 					},
-					`${c.place || '-'} ${c.name}${local ? ' (You)' : medic ? ' (Medic)' : ''}`,
+					`${c.name}${otherMedic ? ' (Medic)' : ''}`,
 				);
 				markers.append(label);
 			}
@@ -1128,7 +1357,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 				node(
 					'title',
 					{},
-					`${c.name} | ${displaySpeed(c.speed, speedUnit)} ${speedUnit} | ${c.health}% health | ${c.state}${medic ? ' | Medic' : ''}`,
+					`P${c.place || '-'} ${c.name} | ${displaySpeed(c.speed, speedUnit)} ${speedUnit} | ${c.health}% health | ${c.state}${isMedic ? ' | Medic' : ''}`,
 				),
 			);
 			marker.addEventListener('click', () => {
@@ -1368,7 +1597,57 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 				resetMapHistory();
 			if (
 				latest?.settings.drawTrackOutline !== snapshot.settings.drawTrackOutline ||
-				(latest?.settings.trackColour || '') !== (snapshot.settings.trackColour || '')
+				Boolean(latest?.settings.hideLearningOutline) !==
+					Boolean(snapshot.settings.hideLearningOutline) ||
+				Boolean(latest?.settings.hideTrails) !== Boolean(snapshot.settings.hideTrails) ||
+				Number(latest?.settings.trailOpacityPct ?? 100) !==
+					Number(snapshot.settings.trailOpacityPct ?? 100) ||
+				Number(latest?.settings.trailLengthM ?? 800) !==
+					Number(snapshot.settings.trailLengthM ?? 800) ||
+				(latest?.settings.trackColour || '') !== (snapshot.settings.trackColour || '') ||
+				(latest?.settings.fieldColour || '') !== (snapshot.settings.fieldColour || '') ||
+				(latest?.settings.medicColour || '') !== (snapshot.settings.medicColour || '') ||
+				(latest?.settings.urgentColour || '') !== (snapshot.settings.urgentColour || '') ||
+				(latest?.settings.warningColour || '') !== (snapshot.settings.warningColour || '') ||
+				(latest?.settings.sectorColour || '') !== (snapshot.settings.sectorColour || '') ||
+				(latest?.settings.finishColour || '') !== (snapshot.settings.finishColour || '') ||
+				(latest?.settings.startColour || '') !== (snapshot.settings.startColour || '') ||
+				(latest?.settings.racerMarkerStyle || '') !==
+					(snapshot.settings.racerMarkerStyle || '') ||
+				(latest?.settings.medicMarkerStyle || '') !==
+					(snapshot.settings.medicMarkerStyle || '') ||
+				Number(latest?.settings.racerMarkerOpacityPct ?? 100) !==
+					Number(snapshot.settings.racerMarkerOpacityPct ?? 100) ||
+				Number(latest?.settings.racerMarkerSizePct ?? 100) !==
+					Number(snapshot.settings.racerMarkerSizePct ?? 100) ||
+				Number(latest?.settings.medicMarkerOpacityPct ?? 100) !==
+					Number(snapshot.settings.medicMarkerOpacityPct ?? 100) ||
+				Number(latest?.settings.medicMarkerSizePct ?? 100) !==
+					Number(snapshot.settings.medicMarkerSizePct ?? 100) ||
+				Number(latest?.settings.racerOverlaySizePct ?? 100) !==
+					Number(snapshot.settings.racerOverlaySizePct ?? 100) ||
+				Number(latest?.settings.racerOverlayOffsetE ?? 0) !==
+					Number(snapshot.settings.racerOverlayOffsetE ?? 0) ||
+				Number(latest?.settings.racerOverlayOffsetN ?? 0) !==
+					Number(snapshot.settings.racerOverlayOffsetN ?? 0) ||
+				Boolean(latest?.settings.racerOverlayHideOutline) !==
+					Boolean(snapshot.settings.racerOverlayHideOutline) ||
+				Boolean(latest?.settings.racerOverlayHide) !==
+					Boolean(snapshot.settings.racerOverlayHide) ||
+				Boolean(latest?.settings.racerMarkerHideOutline) !==
+					Boolean(snapshot.settings.racerMarkerHideOutline) ||
+				Number(latest?.settings.medicOverlaySizePct ?? 100) !==
+					Number(snapshot.settings.medicOverlaySizePct ?? 100) ||
+				Number(latest?.settings.medicOverlayOffsetE ?? 0) !==
+					Number(snapshot.settings.medicOverlayOffsetE ?? 0) ||
+				Number(latest?.settings.medicOverlayOffsetN ?? 0) !==
+					Number(snapshot.settings.medicOverlayOffsetN ?? 0) ||
+				Boolean(latest?.settings.medicOverlayHideOutline) !==
+					Boolean(snapshot.settings.medicOverlayHideOutline) ||
+				Boolean(latest?.settings.medicOverlayHide) !==
+					Boolean(snapshot.settings.medicOverlayHide) ||
+				Boolean(latest?.settings.medicMarkerHideOutline) !==
+					Boolean(snapshot.settings.medicMarkerHideOutline)
 			)
 				lastTrackRender = 0;
 			const learn = snapshot.trackLearn;
