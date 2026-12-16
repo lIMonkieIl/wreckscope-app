@@ -79,6 +79,8 @@
 		drawTrackOutline: false,
 		hideLearningOutline: false,
 		hideTrails: false,
+		hideWreckedCars: false,
+		hideFinishedRacers: false,
 		trailOpacityPct: 70,
 		trailLengthM: 500,
 		trackColour: '#9aa8b0e0',
@@ -92,9 +94,9 @@
 		racerMarkerStyle: 'sedan',
 		medicMarkerStyle: 'wrecker',
 		racerMarkerOpacityPct: 100,
-		racerMarkerSizePct: 229,
+		racerMarkerSizePct: 100,
 		medicMarkerOpacityPct: 100,
-		medicMarkerSizePct: 226,
+		medicMarkerSizePct: 100,
 		racerMarkerHideOutline: false,
 		medicMarkerHideOutline: false,
 		racerOverlaySizePct: 100,
@@ -203,6 +205,8 @@
 			medicOverlayHide: !!settings.medicOverlayHide,
 			hideLearningOutline: !!settings.hideLearningOutline,
 			hideTrails: !!settings.hideTrails,
+			hideWreckedCars: !!settings.hideWreckedCars,
+			hideFinishedRacers: !!settings.hideFinishedRacers,
 			trailOpacityPct: normalizeTrailOpacityPct(settings.trailOpacityPct, defaults.trailOpacityPct),
 			trailLengthM: normalizeTrailLengthM(settings.trailLengthM, defaults.trailLengthM),
 		};
@@ -266,6 +270,8 @@
 			Boolean(a.drawTrackOutline) === Boolean(b.drawTrackOutline) &&
 			Boolean(a.hideLearningOutline) === Boolean(b.hideLearningOutline) &&
 			Boolean(a.hideTrails) === Boolean(b.hideTrails) &&
+			Boolean(a.hideWreckedCars) === Boolean(b.hideWreckedCars) &&
+			Boolean(a.hideFinishedRacers) === Boolean(b.hideFinishedRacers) &&
 			normalizeTrailOpacityPct(a.trailOpacityPct) === normalizeTrailOpacityPct(b.trailOpacityPct) &&
 			normalizeTrailLengthM(a.trailLengthM) === normalizeTrailLengthM(b.trailLengthM) &&
 			(a.trackColour || '') === (b.trackColour || '') &&
@@ -479,7 +485,20 @@
 		alert: 'Needs help',
 		out: 'Out of race',
 	};
-	let visibleCars = $derived(snapshot.cars.filter((c) => c.health !== 0 && c.status === 2));
+	/** Live pose + racing/finished/DNF (2–8); respects show wrecked/finished settings. Matches mapCars. */
+	let visibleCars = $derived(
+		snapshot.cars.filter((c) => {
+			if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) return false;
+			const s = c.status;
+			if (s === 2) {
+				if (c.health === 0) return !liveSettings.hideWreckedCars;
+				return true;
+			}
+			if (s === 3) return !liveSettings.hideFinishedRacers;
+			if (s >= 4 && s <= 8) return !liveSettings.hideWreckedCars;
+			return false;
+		}),
+	);
 	let incidents = $derived(
 		visibleCars
 			.filter(
@@ -1022,6 +1041,8 @@
 			Boolean(liveSettings.drawTrackOutline) !== Boolean(defaults.drawTrackOutline) ||
 			Boolean(liveSettings.hideLearningOutline) !== Boolean(defaults.hideLearningOutline) ||
 			Boolean(liveSettings.hideTrails) !== Boolean(defaults.hideTrails) ||
+			Boolean(liveSettings.hideWreckedCars) !== Boolean(defaults.hideWreckedCars) ||
+			Boolean(liveSettings.hideFinishedRacers) !== Boolean(defaults.hideFinishedRacers) ||
 			normalizeTrailOpacityPct(liveSettings.trailOpacityPct) !==
 				normalizeTrailOpacityPct(defaults.trailOpacityPct) ||
 			normalizeTrailLengthM(liveSettings.trailLengthM) !==
@@ -1146,6 +1167,8 @@
 			drawTrackOutline: false,
 			hideLearningOutline: false,
 			hideTrails: false,
+			hideWreckedCars: false,
+			hideFinishedRacers: false,
 			trailOpacityPct: defaults.trailOpacityPct,
 			trailLengthM: defaults.trailLengthM,
 			trackColour: defaults.trackColour,

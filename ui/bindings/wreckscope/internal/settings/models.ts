@@ -42,6 +42,18 @@ export interface Settings {
     "hideTrails"?: boolean;
 
     /**
+     * HideWreckedCars: when true, hide DNF/elim/wrecked/health-0 markers on the map.
+     * Omitted/false = show (default ON).
+     */
+    "hideWreckedCars"?: boolean;
+
+    /**
+     * HideFinishedRacers: when true, hide STATUS_FINISH_SUCCESS markers on the map.
+     * Omitted/false = show (default ON).
+     */
+    "hideFinishedRacers"?: boolean;
+
+    /**
      * TrailOpacityPct: nested under Show trails. 1–100; 0/omitted → 70.
      */
     "trailOpacityPct"?: number;

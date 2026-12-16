@@ -675,6 +675,24 @@
 												showReset={!!liveSettings.hideTrails}
 												onReset={() => onPatchSettings({ hideTrails: false })}
 											/>
+											<SettingSwitch
+												label="Show wrecked cars"
+												maturity={settingsTryFeatures.showWreckedCars}
+												description="DNF, eliminated, wrecked, and health-0 cars on the map."
+												checked={!liveSettings.hideWreckedCars}
+												onChange={(v) => onPatchSettings({ hideWreckedCars: !v })}
+												showReset={!!liveSettings.hideWreckedCars}
+												onReset={() => onPatchSettings({ hideWreckedCars: false })}
+											/>
+											<SettingSwitch
+												label="Show finished racers"
+												maturity={settingsTryFeatures.showFinishedRacers}
+												description="Cars that finished the race stay on the map."
+												checked={!liveSettings.hideFinishedRacers}
+												onChange={(v) => onPatchSettings({ hideFinishedRacers: !v })}
+												showReset={!!liveSettings.hideFinishedRacers}
+												onReset={() => onPatchSettings({ hideFinishedRacers: false })}
+											/>
 											{#if !liveSettings.hideTrails}
 												<div class="settings-nest" role="group" aria-label="Trail options">
 													<div class="settings-pair">

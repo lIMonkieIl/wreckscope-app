@@ -306,7 +306,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		selectedSlot: number | null = null,
 		followedSlot: number | null = null,
 		lastTrackRender = 0;
-	/** Last real telemetry pose per slot — hold when sample missing; never invent. */
+	/** Last real telemetry pose per slot — current sample only; dropped pose clears (no freeze). */
 	const lastRealPose = new Map<number, { x: number; z: number; heading: number }>();
 	const carHeadings = new Map<number, number>(),
 		lapState = new Map<number, { lap: number }>(),
@@ -329,11 +329,62 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		mapProjection: Projection | null = null;
 	const mapSurface = element<HTMLElement>('mapSurface'),
 		mapSVG = element<SVGSVGElement>('map');
+	/**
+	 * Map markers: live pose + ParticipantStatus racing/finished/DNF (2–8).
+	 * Health 0 stays when status still says racing (dead/disabled). Dropped pose = off map.
+	 * Settings hideWreckedCars / hideFinishedRacers (default show).
+	 */
 	function mapCars(cars: RecoveryCar[]) {
-		return cars.filter((c) => c.health !== 0 && c.status === 2);
+		const hideWrecked = !!latest?.settings.hideWreckedCars;
+		const hideFinished = !!latest?.settings.hideFinishedRacers;
+		return cars.filter((c) => {
+			if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) return false;
+			const s = c.status;
+			if (s === 2) {
+				if (c.health === 0) return !hideWrecked;
+				return true;
+			}
+			if (s === 3) return !hideFinished;
+			if (s >= 4 && s <= 8) return !hideWrecked;
+			return false;
+		});
+	}
+	/** Race-start / lap helpers — racing + health only (track-learn exclusions unchanged). */
+	function racingAliveCars(cars: RecoveryCar[]) {
+		return cars.filter(
+			(c) => c.status === 2 && c.health !== 0 && Number.isFinite(c.x) && Number.isFinite(c.z),
+		);
 	}
 	function isLocalDriver(c: RecoveryCar) {
 		return latest?.localSlot === c.slot;
+	}
+	/** Finished (3) vs DNF/elim/wrecked (4–8) or health-0 while still STATUS_RACING. */
+	function mapOutKind(c: RecoveryCar): 'finished' | 'dnf' | null {
+		if (c.status === 3) return 'finished';
+		if ((c.status >= 4 && c.status <= 8) || (c.status === 2 && c.health === 0)) return 'dnf';
+		return null;
+	}
+	function appendDnfCross(parent: SVGElement, doc: Document = document) {
+		const g = doc.createElementNS('http://www.w3.org/2000/svg', 'g');
+		g.setAttribute('pointer-events', 'none');
+		const mk = (stroke: string, width: number) => {
+			const p = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
+			p.setAttribute('d', 'M -5.5 -5.5 L 5.5 5.5 M 5.5 -5.5 L -5.5 5.5');
+			p.setAttribute('fill', 'none');
+			p.setAttribute('stroke', stroke);
+			p.setAttribute('stroke-width', String(width));
+			p.setAttribute('stroke-linecap', 'round');
+			g.appendChild(p);
+		};
+		mk('#163a50', 3.4);
+		mk('#ececec', 1.7);
+		parent.appendChild(g);
+	}
+	function statusTitleBit(c: RecoveryCar, outKind: 'finished' | 'dnf' | null): string {
+		if (outKind === 'finished') return ' | Finished';
+		if (c.status === 8 || (c.status === 2 && c.health === 0)) return ' | Wrecked';
+		if (outKind === 'dnf') return ' | DNF';
+		return '';
 	}
 	function presentedCars(cars: RecoveryCar[]): RecoveryCar[] {
 		return mapCars(cars).map((c) =>
@@ -487,9 +538,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 	 */
 	function maybeCaptureRaceStart(cars: RecoveryCar[]) {
 		if (raceStartAnchor || !latest?.sessionRacing || !raceStartArmed) return;
-		const live = mapCars(cars).filter(
-			(c) => Number.isFinite(c.x) && Number.isFinite(c.z) && Number.isFinite(c.place),
-		);
+		const live = racingAliveCars(cars).filter((c) => Number.isFinite(c.place));
 		// Already past first lap — never show START late.
 		if (live.some((c) => (c.lap ?? 0) >= 2)) {
 			raceStartArmed = false;
@@ -533,7 +582,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 	/** Clear RACE START once lead (or field) completes first lap — must hide. */
 	function maybeClearRaceStart(cars: RecoveryCar[]) {
 		if (!raceStartAnchor) return;
-		const live = mapCars(cars).filter((c) => Number.isFinite(c.lap));
+		const live = racingAliveCars(cars).filter((c) => Number.isFinite(c.lap));
 		if (!live.length) return;
 		const lead = live.find((c) => c.place === 1);
 		// Pino lap≥2 ⇒ completed ≥1 (first lap done).
@@ -1102,10 +1151,13 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 		}
 		refreshSectorMarks();
 		for (const mark of sectorMarks) featureMark(mark);
-		// Markers: real telemetry only. Update last-real on valid sample; hold when sparse. No invent lerp.
+		// Markers: current pose only. Dropped sample → off map (no stale freeze).
 		const liveSlots = new Set<number>();
 		for (const c of cars) {
-			if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) continue;
+			if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) {
+				lastRealPose.delete(c.slot);
+				continue;
+			}
 			liveSlots.add(c.slot);
 			lastRealPose.set(c.slot, {
 				x: c.x,
@@ -1114,26 +1166,34 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			});
 		}
 		for (const slot of [...lastRealPose.keys()]) {
-			if (!liveSlots.has(slot) && !cars.some((c) => c.slot === slot)) lastRealPose.delete(slot);
+			if (!liveSlots.has(slot)) lastRealPose.delete(slot);
 		}
-		// SVG later siblings paint on top: worse place first, better place above, self always top.
+		// SVG later siblings paint on top: DNF/dead → finished → racing; place within layer; self always top.
+		const markerLayer = (c: RecoveryCar) => {
+			const kind = mapOutKind(c);
+			if (kind === 'dnf') return 0;
+			if (kind === 'finished') return 1;
+			return 2;
+		};
 		const markerDrawOrder = [...cars].sort((a, b) => {
 			const aSelf = isLocalDriver(a) ? 1 : 0;
 			const bSelf = isLocalDriver(b) ? 1 : 0;
 			if (aSelf !== bSelf) return aSelf - bSelf;
+			const al = markerLayer(a),
+				bl = markerLayer(b);
+			if (al !== bl) return al - bl;
 			const ap = a.place > 0 ? a.place : 9999;
 			const bp = b.place > 0 ? b.place : 9999;
 			if (ap !== bp) return bp - ap;
 			return a.slot - b.slot;
 		});
 		for (const c of markerDrawOrder) {
-			const pose =
-				Number.isFinite(c.x) && Number.isFinite(c.z)
-					? lastRealPose.get(c.slot)
-					: lastRealPose.get(c.slot);
+			if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) continue;
+			const pose = lastRealPose.get(c.slot);
 			if (!pose) continue;
 			const [x, y] = point({ x: pose.x, y: c.y, z: pose.z });
 			const heading = pose.heading;
+			const outKind = mapOutKind(c);
 			const local = isLocalDriver(c),
 				isMedic = medicSlots.has(c.slot),
 				selfMedic = local && isMedic,
@@ -1146,10 +1206,10 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 				'medic',
 			);
 			const racerSize =
-				normalizeMarkerSizePct(latest?.settings.racerMarkerSizePct, 229, MARKER_BODY_SIZE) /
+				normalizeMarkerSizePct(latest?.settings.racerMarkerSizePct, 100, MARKER_BODY_SIZE) /
 				100;
 			const medicSize =
-				normalizeMarkerSizePct(latest?.settings.medicMarkerSizePct, 226, MARKER_BODY_SIZE) /
+				normalizeMarkerSizePct(latest?.settings.medicMarkerSizePct, 100, MARKER_BODY_SIZE) /
 				100;
 			const racerOpPct =
 				normalizeMarkerOpacityPct(latest?.settings.racerMarkerOpacityPct, 100) / 100;
@@ -1178,16 +1238,17 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			const showRacerNumber = !latest?.settings.racerOverlayHide;
 			const showMedicCross = !latest?.settings.medicOverlayHide;
 			let paint: { rgb: string; a: number };
-			// All medics (including self) use Settings Medic colour.
-			if (selfMedic || otherMedic) paint = medicPaint;
+			// All medics (including self) use Settings Medic colour — unless DNF/dead (muted).
+			if (outKind === 'dnf') paint = { rgb: '#606769', a: 0.9 };
+			else if (selfMedic || otherMedic) paint = medicPaint;
 			else if (local) paint = { rgb: '#59b7ff', a: 1 };
 			else if (c.state === 'alert') paint = urgentPaint;
 			else if (c.state === 'caution') paint = warningPaint;
 			else if (c.state === 'out') paint = { rgb: '#606769', a: 1 };
 			else paint = placePaint(c.place || 0, latest?.settings.fieldColour || '');
 			const color = paint.rgb;
-			// Self: no halo. Alert others keep soft glow.
-			if (!local && c.state === 'alert') {
+			// Self: no halo. Alert others keep soft glow (not for finished/DNF).
+			if (!local && !outKind && c.state === 'alert') {
 				markers.append(
 					node('circle', {
 						cx: x,
@@ -1206,14 +1267,16 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			const dim =
 				hasAlert &&
 				!special &&
+				!outKind &&
 				c.state !== 'alert' &&
 				c.slot !== selectedSlot &&
 				c.slot !== followedSlot
 					? 0.28
 					: 1;
+			const statusDim = outKind === 'finished' ? 0.48 : outKind === 'dnf' ? 0.58 : 1;
 			const markScale = isMedic ? medicSize : racerSize;
 			const markOpPct = isMedic ? medicOpPct : racerOpPct;
-			const opacity = dim * paint.a * markOpPct;
+			const opacity = dim * paint.a * markOpPct * statusDim;
 			const headingDeg = heading + (cameraAngle * 180) / Math.PI;
 			const markXF =
 				'translate(' +
@@ -1249,6 +1312,15 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 						opacity,
 					}),
 				);
+				if (outKind === 'dnf') {
+					const xMark = node('g', {
+						transform: 'translate(' + x + ' ' + y + ') scale(' + markScale + ')',
+						opacity,
+						'pointer-events': 'none',
+					});
+					appendDnfCross(xMark);
+					markers.append(xMark);
+				}
 			} else if (isMedic) {
 				// Medic SVG body + overlay cross; size/opacity from settings.
 				marker = node('circle', {
@@ -1274,7 +1346,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 						outline: medicBodyOutline,
 					});
 				}
-				const cross = showMedicCross ? medicCrossPath(medicStyle) : null;
+				const cross = showMedicCross && outKind !== 'dnf' ? medicCrossPath(medicStyle) : null;
 				if (cross) {
 					const crossG = node('g', {
 						transform:
@@ -1309,6 +1381,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 					);
 					g.append(crossG);
 				}
+				if (outKind === 'dnf') appendDnfCross(g);
 				markers.append(g);
 			} else {
 				// Racer SVG body + place # (self non-medic included). Size/opacity from settings.
@@ -1326,7 +1399,9 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 						outline: racerBodyOutline,
 					});
 				}
-				if (showRacerNumber && c.place >= 1) {
+				if (outKind === 'dnf') {
+					appendDnfCross(marker);
+				} else if (showRacerNumber && c.place >= 1) {
 					const numAttrs: Record<string, string | number> = {
 						x: racerOverlayE,
 						y: racerPlaceDy(racerStyle) - racerOverlayN,
@@ -1379,7 +1454,7 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 				node(
 					'title',
 					{},
-					`P${c.place || '-'} ${c.name} | ${displaySpeed(c.speed, speedUnit)} ${speedUnit} | ${c.health}% health | ${c.state}${isMedic ? ' | Medic' : ''}`,
+					`P${c.place || '-'} ${c.name} | ${displaySpeed(c.speed, speedUnit)} ${speedUnit} | ${c.health}% health | ${c.state}${statusTitleBit(c, outKind)}${isMedic ? ' | Medic' : ''}`,
 				),
 			);
 			marker.addEventListener('click', () => {
@@ -1622,6 +1697,10 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 				Boolean(latest?.settings.hideLearningOutline) !==
 					Boolean(snapshot.settings.hideLearningOutline) ||
 				Boolean(latest?.settings.hideTrails) !== Boolean(snapshot.settings.hideTrails) ||
+				Boolean(latest?.settings.hideWreckedCars) !==
+					Boolean(snapshot.settings.hideWreckedCars) ||
+				Boolean(latest?.settings.hideFinishedRacers) !==
+					Boolean(snapshot.settings.hideFinishedRacers) ||
 				Number(latest?.settings.trailOpacityPct ?? 70) !==
 					Number(snapshot.settings.trailOpacityPct ?? 70) ||
 				Number(latest?.settings.trailLengthM ?? 500) !==

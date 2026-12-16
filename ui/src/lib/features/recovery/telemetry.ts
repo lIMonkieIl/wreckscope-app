@@ -32,6 +32,10 @@ export interface DetectionSettings {
 	hideLearningOutline?: boolean;
 	/** True = hide car trail polylines on the map. */
 	hideTrails?: boolean;
+	/** True = hide DNF/elim/wrecked/health-0 markers. Omitted/false = show. */
+	hideWreckedCars?: boolean;
+	/** True = hide finished (STATUS_FINISH_SUCCESS) markers. Omitted/false = show. */
+	hideFinishedRacers?: boolean;
 	/** Trail stroke opacity 1–100 (nested under Show trails). */
 	trailOpacityPct?: number;
 	/** Metres of trail retained per car (nested under Show trails). */

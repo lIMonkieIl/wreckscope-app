@@ -93,8 +93,8 @@ func TestMarkerSizeRangesPersist(t *testing.T) {
 	bad.RacerOverlaySizePct = 30
 	bad.MedicOverlaySizePct = 250
 	clamped := Normalize(bad, Default())
-	if clamped.RacerMarkerSizePct != 229 || clamped.MedicMarkerSizePct != 226 {
-		t.Fatalf("out-of-range body = %d/%d, want brand 229/226", clamped.RacerMarkerSizePct, clamped.MedicMarkerSizePct)
+	if clamped.RacerMarkerSizePct != 100 || clamped.MedicMarkerSizePct != 100 {
+		t.Fatalf("out-of-range body = %d/%d, want brand 100/100", clamped.RacerMarkerSizePct, clamped.MedicMarkerSizePct)
 	}
 	if clamped.RacerOverlaySizePct != 100 || clamped.MedicOverlaySizePct != 100 {
 		t.Fatalf("out-of-range overlay = %d/%d, want 100/100", clamped.RacerOverlaySizePct, clamped.MedicOverlaySizePct)

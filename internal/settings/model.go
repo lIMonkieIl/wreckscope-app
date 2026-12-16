@@ -26,6 +26,12 @@ type Settings struct {
 	// HideTrails: when true, car trail polylines are not drawn on the map.
 	// Omitted/false = show trails (legacy default).
 	HideTrails bool `json:"hideTrails,omitempty"`
+	// HideWreckedCars: when true, hide DNF/elim/wrecked/health-0 markers on the map.
+	// Omitted/false = show (default ON).
+	HideWreckedCars bool `json:"hideWreckedCars,omitempty"`
+	// HideFinishedRacers: when true, hide STATUS_FINISH_SUCCESS markers on the map.
+	// Omitted/false = show (default ON).
+	HideFinishedRacers bool `json:"hideFinishedRacers,omitempty"`
 	// TrailOpacityPct: nested under Show trails. 1–100; 0/omitted → 70.
 	TrailOpacityPct int `json:"trailOpacityPct,omitempty"`
 	// TrailLengthM: nested under Show trails. Metres of trail retained per car.
@@ -101,9 +107,9 @@ func Default() Settings {
 		RacerMarkerStyle:        "sedan",
 		MedicMarkerStyle:        "wrecker",
 		RacerMarkerOpacityPct:   100,
-		RacerMarkerSizePct:      229,
+		RacerMarkerSizePct:      100,
 		MedicMarkerOpacityPct:   100,
-		MedicMarkerSizePct:      226,
+		MedicMarkerSizePct:      100,
 		RacerOverlaySizePct:     100,
 		MedicOverlaySizePct:     100,
 		MedicOverlayHideOutline: true,
@@ -143,8 +149,8 @@ func Normalize(s, fallback Settings) Settings {
 	s.MedicMarkerStyle = normalizeMarkerStyle(s.MedicMarkerStyle, fallback.MedicMarkerStyle, "wrecker")
 	s.RacerMarkerOpacityPct = normalizeTrailOpacityPct(s.RacerMarkerOpacityPct, fallback.RacerMarkerOpacityPct, 100)
 	s.MedicMarkerOpacityPct = normalizeTrailOpacityPct(s.MedicMarkerOpacityPct, fallback.MedicMarkerOpacityPct, 100)
-	s.RacerMarkerSizePct = normalizeMarkerBodySizePct(s.RacerMarkerSizePct, fallback.RacerMarkerSizePct, 229)
-	s.MedicMarkerSizePct = normalizeMarkerBodySizePct(s.MedicMarkerSizePct, fallback.MedicMarkerSizePct, 226)
+	s.RacerMarkerSizePct = normalizeMarkerBodySizePct(s.RacerMarkerSizePct, fallback.RacerMarkerSizePct, 100)
+	s.MedicMarkerSizePct = normalizeMarkerBodySizePct(s.MedicMarkerSizePct, fallback.MedicMarkerSizePct, 100)
 	s.RacerOverlaySizePct = normalizeMarkerOverlaySizePct(s.RacerOverlaySizePct, fallback.RacerOverlaySizePct, 100)
 	s.MedicOverlaySizePct = normalizeMarkerOverlaySizePct(s.MedicOverlaySizePct, fallback.MedicOverlaySizePct, 100)
 	s.RacerOverlayOffsetE = normalizeMarkerOverlayOffset(s.RacerOverlayOffsetE, fallback.RacerOverlayOffsetE)

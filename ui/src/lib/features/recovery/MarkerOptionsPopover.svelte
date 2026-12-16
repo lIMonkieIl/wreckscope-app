@@ -99,7 +99,7 @@
 	function readLiveAppearance(): AppearanceDraft {
 		if (isRacer) {
 			return {
-				sizePct: liveSettings.racerMarkerSizePct ?? defaults.racerMarkerSizePct ?? 229,
+				sizePct: liveSettings.racerMarkerSizePct ?? defaults.racerMarkerSizePct ?? 100,
 				opacityPct:
 					liveSettings.racerMarkerOpacityPct ?? defaults.racerMarkerOpacityPct ?? 100,
 				overlaySizePct:
@@ -112,7 +112,7 @@
 			};
 		}
 		return {
-			sizePct: liveSettings.medicMarkerSizePct ?? defaults.medicMarkerSizePct ?? 226,
+			sizePct: liveSettings.medicMarkerSizePct ?? defaults.medicMarkerSizePct ?? 100,
 			opacityPct: liveSettings.medicMarkerOpacityPct ?? defaults.medicMarkerOpacityPct ?? 100,
 			overlaySizePct: liveSettings.medicOverlaySizePct ?? defaults.medicOverlaySizePct ?? 100,
 			offsetE: liveSettings.medicOverlayOffsetE ?? 0,
@@ -195,7 +195,7 @@
 	const appearance = $derived(draft ?? readLiveAppearance());
 
 	const defSize = $derived(
-		isRacer ? (defaults.racerMarkerSizePct ?? 229) : (defaults.medicMarkerSizePct ?? 226),
+		isRacer ? (defaults.racerMarkerSizePct ?? 100) : (defaults.medicMarkerSizePct ?? 100),
 	);
 	const defOpacity = $derived(
 		isRacer

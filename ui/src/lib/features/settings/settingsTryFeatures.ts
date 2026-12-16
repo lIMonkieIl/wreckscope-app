@@ -13,6 +13,10 @@ export const settingsTryFeatures = {
 	trackColour: 'new',
 	/** Show trails (+ opacity/length dots). */
 	showTrails: 'new',
+	/** Show wrecked / DNF markers on the map. */
+	showWreckedCars: 'new',
+	/** Show finished racers on the map. */
+	showFinishedRacers: 'new',
 	/** Colours section header (nested rows inherit; no dots). */
 	colours: 'new',
 	/** Markers section header (nested controls inherit; no dots). */
