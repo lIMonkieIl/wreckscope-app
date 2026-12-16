@@ -14,7 +14,13 @@ import {
 } from './track-sectors';
 import { ackTrackLearnRevision } from '../client';
 import { displaySpeed } from '../speed';
-import type { RaceDetails, RecoveryCar, SpeedUnit, TelemetrySnapshot } from '../telemetry';
+import {
+	effectiveMedicSlots,
+	type RaceDetails,
+	type RecoveryCar,
+	type SpeedUnit,
+	type TelemetrySnapshot,
+} from '../telemetry';
 import {
 	MEDIC_MARKER_COLOUR,
 	PLACE_MARKER_COLOURS,
@@ -1740,7 +1746,11 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 			}
 			latest = snapshot;
 			unrecoverable = dismissed;
-			medicSlots = new Set(snapshot.medics ?? []);
+			medicSlots = effectiveMedicSlots(
+				snapshot.medics,
+				snapshot.localSlot,
+				snapshot.settings?.view,
+			);
 			hydrateSectorsFromLearn(learn);
 			refreshSectorMarks();
 			redrawMap();

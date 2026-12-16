@@ -295,6 +295,22 @@ export interface TelemetrySnapshot {
 	trackLearn?: TrackLearn;
 }
 
+/**
+ * Display medic slots: self is view-driven only (auto-medic in recovery, never in race).
+ * Other players keep name-based / always-medic marks from the feed.
+ */
+export function effectiveMedicSlots(
+	medics: readonly number[] | undefined,
+	localSlot: number | undefined | null,
+	view: string | undefined,
+): Set<number> {
+	const set = new Set(medics ?? []);
+	if (localSlot == null || !Number.isFinite(localSlot)) return set;
+	if (view === 'race') set.delete(localSlot);
+	else set.add(localSlot);
+	return set;
+}
+
 export interface PhoneAccess {
 	lan: boolean;
 	urls: string[];

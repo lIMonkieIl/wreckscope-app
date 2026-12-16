@@ -26,6 +26,7 @@
 		raceTrack,
 		standings,
 		followedSlot,
+		localSlot,
 		medicSlots,
 		alwaysMedicNames,
 		carsBySlot,
@@ -46,6 +47,7 @@
 		raceTrack?: string;
 		standings: Standing[];
 		followedSlot: number | null;
+		localSlot?: number | null;
 		medicSlots: Set<number>;
 		alwaysMedicNames: Set<string>;
 		carsBySlot: Map<number, RecoveryCar>;
@@ -160,7 +162,11 @@
 															menu().setOpen(false);
 														}}>{followedSlot === car.slot ? 'Unfollow' : 'Follow'}</button
 													>
-													{#if alwaysMedicNames.has(car.name)}
+													{#if localSlot != null && car.slot === localSlot}
+														<button type="button" class="btn justify-start" disabled
+															>Medic follows view</button
+														>
+													{:else if alwaysMedicNames.has(car.name)}
 														<button type="button" class="btn justify-start" disabled
 															>Always medic</button
 														>

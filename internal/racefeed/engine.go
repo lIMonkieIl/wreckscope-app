@@ -133,12 +133,17 @@ func stampUTC(t time.Time) string {
 
 // ToggleMedic assigns or clears a user-marked medic by player name for the given slot.
 // Built-in always-medics stay marked; toggle never adds them to settings.Medics.
+// Local driver is view-driven only — never mark/unmark self via toggle.
 // No cap; bad slots / unnamed participants ignored. User roster lives in settings.Medics.
 func (e *Engine) ToggleMedic(slot int) []int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	name := e.playerNameLocked(slot)
 	if name == "" {
+		return e.medicSlotsLocked()
+	}
+	// Self medic is display-only (recovery view); refuse click/API promote.
+	if e.localName != "" && (name == e.localName || slot == e.localSlot) {
 		return e.medicSlotsLocked()
 	}
 	// Always-medics: drop any accidental user-roster copy; never persist or clear built-in.

@@ -66,6 +66,22 @@ func TestToggleMedicIgnoresUnnamed(t *testing.T) {
 	}
 }
 
+func TestToggleMedicRefusesLocalDriver(t *testing.T) {
+	e := New()
+	e.UpdateInfo(4, "Monkie", "car1", "", false)
+	e.UpdateInfo(9, "Bravo", "car2", "", false)
+	e.UpdateLocalDriver(4, "Monkie")
+	if got := e.ToggleMedic(4); len(got) != 0 {
+		t.Fatalf("local assign refused: %v", got)
+	}
+	if got := e.ToggleMedic(9); !reflect.DeepEqual(got, []int{9}) {
+		t.Fatalf("other still works: %v", got)
+	}
+	if len(e.Settings().Medics) != 1 || e.Settings().Medics[0].Name != "Bravo" {
+		t.Fatalf("roster=%+v", e.Settings().Medics)
+	}
+}
+
 func TestUnmarkMedicByName(t *testing.T) {
 	e := New()
 	e.UpdateInfo(1, "KartMan", "car1", "", false)

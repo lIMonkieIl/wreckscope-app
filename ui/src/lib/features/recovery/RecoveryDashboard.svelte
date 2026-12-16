@@ -58,13 +58,14 @@
 	import RaceViewPanels from './RaceViewPanels.svelte';
 	import { clock } from './timingDisplay';
 	import { fieldCompletedLaps } from './laps';
-	import type {
-		DashboardView,
-		DetectionSettings,
-		DisplayMode,
-		RecoveryCar,
-		Standing,
-		TelemetrySnapshot,
+	import {
+		effectiveMedicSlots,
+		type DashboardView,
+		type DetectionSettings,
+		type DisplayMode,
+		type RecoveryCar,
+		type Standing,
+		type TelemetrySnapshot,
 	} from './telemetry';
 
 	type DockDrag = { id: number; start: number; size: number; span: number };
@@ -513,7 +514,9 @@
 	);
 	let feedCarCount = $derived(visibleCars.length);
 	let followedSlot = $state<number | null>(null);
-	let medicSlots = $derived(new Set(snapshot.medics ?? []));
+	let medicSlots = $derived(
+		effectiveMedicSlots(snapshot.medics, snapshot.localSlot, liveSettings.view),
+	);
 	let alwaysMedics = $derived(snapshot.alwaysMedics ?? []);
 	let alwaysMedicNames = $derived(new Set(alwaysMedics.map((m) => m.name)));
 	function toggleFollow(slot: number) {
@@ -521,6 +524,8 @@
 		map?.follow(followedSlot);
 	}
 	async function markMedic(slot: number) {
+		// Self medic is view-driven only — never click-toggle the local driver.
+		if (snapshot.localSlot != null && slot === snapshot.localSlot) return;
 		try {
 			const medics = await toggleMedic(slot);
 			snapshot = { ...snapshot, medics };
@@ -1718,6 +1723,7 @@
 				raceTrack={race?.track}
 				{standings}
 				{followedSlot}
+				localSlot={snapshot.localSlot}
 				{medicSlots}
 				{alwaysMedicNames}
 				{carsBySlot}
