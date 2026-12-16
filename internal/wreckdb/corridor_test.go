@@ -238,21 +238,53 @@ func TestCorridorWidthHugsTrailPack(t *testing.T) {
 		}
 		return &Journey{ID: int64(slot), Slot: slot, Samples: samples}
 	}
-	// Dense pack ±2.5m + sparse runoff at 8m (inside old 10m reject) must not wall-bloat.
-	js := []*Journey{mk(1, -2.5), mk(2, 0), mk(3, 2.5), mk(4, 8), mk(5, 18)}
+	// Dense pack ±2.5m + sparse runoff at 6–8m must not wall-bloat (reject 5.5).
+	js := []*Journey{mk(1, -2.5), mk(2, 0), mk(3, 2.5), mk(4, 6), mk(5, 8), mk(6, 18)}
 	secs := corridorRoad(js, 2)
 	if len(secs) < 1 {
 		t.Fatal("expected corridor")
 	}
-	// Asphalt strip: denser-core width, not runoff/fence cover (reject still drops 8m+).
-	if secs[0].Width > 9.5 {
-		t.Fatalf("runoff bloated asphalt width: got %.1f want ≤9.5", secs[0].Width)
+	// Asphalt strip: denser-core width toward minimap, not runoff/fence cover.
+	if secs[0].Width > 8.0 {
+		t.Fatalf("runoff bloated asphalt width: got %.1f want ≤8.0", secs[0].Width)
 	}
 	if secs[0].Width > corridorMaxWidth {
 		t.Fatalf("width exceeded max: %.1f", secs[0].Width)
 	}
 	if secs[0].Width < 3.0 {
 		t.Fatalf("dense pack width too skinny: %.1f", secs[0].Width)
+	}
+}
+
+func TestAsphaltStripWidthBelowFenceBlob(t *testing.T) {
+	now := time.Now()
+	mk := func(slot int, lat float64) *Journey {
+		n := 80
+		samples := make([]JourneySample, 0, n)
+		for i := 0; i < n; i++ {
+			p := (float64(i) + 0.5) / float64(n)
+			ang := p * 2 * math.Pi
+			samples = append(samples, JourneySample{
+				T: now.Add(time.Duration(i) * 40 * time.Millisecond),
+				X: 95*math.Cos(ang) + lat*math.Cos(ang+math.Pi/2),
+				Z: 55*math.Sin(ang) + lat*math.Sin(ang+math.Pi/2),
+				Speed: 50, Progress: p, HasProgress: true, OnTrack: true,
+			})
+		}
+		return &Journey{ID: int64(slot), Slot: slot, Samples: samples}
+	}
+	// Racing core ±2m plus grass/fence probes at 7–12m (OnTrack-like NORMAL).
+	js := []*Journey{mk(1, -2), mk(2, 0), mk(3, 2), mk(4, 7), mk(5, 12)}
+	secs := corridorRoad(js, 4)
+	if len(secs) < 1 {
+		t.Fatal("expected corridor")
+	}
+	if secs[0].Width > 7.5 {
+		t.Fatalf("want minimap-like strip, got fence-ish width %.1f", secs[0].Width)
+	}
+	// Dense pack must still sit under fill (not paper-thin).
+	if secs[0].Width < 3.5 {
+		t.Fatalf("strip too thin for ±2m pack: %.1f", secs[0].Width)
 	}
 }
 

@@ -117,7 +117,8 @@ func opensCoverageHoles(prev, next []Section) bool {
 		return false
 	}
 	ratio := float64(miss) / float64(total)
-	if ratio <= 0.12 {
+	// C: refuse holey promotes sooner (oval missing-arc class).
+	if ratio <= 0.08 {
 		return false
 	}
 	// Expanding maps: old short spines can sit "inside" a new loop without being a hole.
@@ -128,7 +129,13 @@ func opensCoverageHoles(prev, next []Section) bool {
 	for _, s := range next {
 		nextLen += polylineLength(s.Points)
 	}
-	if nextLen > prevLen*1.15 && continuityRank(next) >= continuityRank(prev)-0.05 {
+	prevCont, nextCont := continuityRank(prev), continuityRank(next)
+	// Clear continuity upgrade (short stub → closed loop) is never a hole.
+	if nextLen > prevLen*1.15 && nextCont >= prevCont+0.05 {
+		return false
+	}
+	// Mild growth with near-equal continuity — allow a bit more miss on old stub.
+	if nextLen > prevLen*1.15 && nextCont >= prevCont-0.02 && ratio <= 0.20 {
 		return false
 	}
 	return true
@@ -233,11 +240,71 @@ func drivenCoverClearlyBetter(prev, next []Section, samples []RibbonPoint) bool 
 	if cn < cp+0.05 {
 		return false
 	}
-	// Don't accept a cover gain that shatters continuity badly.
-	if continuityRank(next) < continuityRank(prev)-0.12 {
+	// Don't accept a cover gain that shatters continuity badly —
+	// unless D multi-lobe / figure-8 bbox growth explains the fragment count.
+	if continuityRank(next) < continuityRank(prev)-0.12 && !multiLobeCoverageUpgrade(prev, next) {
 		return false
 	}
 	return true
+}
+
+// sectionUnionBBoxSpan: diagonal of union XZ bbox — detects new opposite lobe.
+func sectionUnionBBoxSpan(secs []Section) float64 {
+	minX, maxX := math.MaxFloat64, -math.MaxFloat64
+	minZ, maxZ := math.MaxFloat64, -math.MaxFloat64
+	any := false
+	for _, s := range secs {
+		for _, p := range s.Points {
+			any = true
+			if p.X < minX {
+				minX = p.X
+			}
+			if p.X > maxX {
+				maxX = p.X
+			}
+			if p.Z < minZ {
+				minZ = p.Z
+			}
+			if p.Z > maxZ {
+				maxZ = p.Z
+			}
+		}
+	}
+	if !any {
+		return 0
+	}
+	return math.Hypot(maxX-minX, maxZ-minZ)
+}
+
+// multiLobeCoverageUpgrade: D figure-8 explode is more fragmented by design.
+// Still promote when centreline + bbox grow a lot and last-good isn't holed.
+func multiLobeCoverageUpgrade(prev, next []Section) bool {
+	if len(prev) == 0 || len(next) == 0 {
+		return false
+	}
+	if opensCoverageHoles(prev, next) {
+		return false
+	}
+	prevLen, nextLen := 0.0, 0.0
+	for _, s := range prev {
+		prevLen += polylineLength(s.Points)
+	}
+	for _, s := range next {
+		nextLen += polylineLength(s.Points)
+	}
+	if prevLen < 40 || nextLen <= prevLen*1.25 {
+		return false
+	}
+	prevSpan := sectionUnionBBoxSpan(prev)
+	nextSpan := sectionUnionBBoxSpan(next)
+	if prevSpan > 1 && nextSpan > prevSpan*1.30 {
+		return true
+	}
+	// Exploded X: more pieces but much longer total asphalt.
+	if len(next) > len(prev) && nextLen > prevLen*1.40 {
+		return true
+	}
+	return false
 }
 
 // publishClearlyBetter: promote better ASAP; hold only against worse.
@@ -261,13 +328,22 @@ func publishClearlyBetter(prev, next []Section, sessions int) bool {
 		nextLen += polylineLength(s.Points)
 	}
 	holey := opensCoverageHoles(prev, next)
+	lobeUp := multiLobeCoverageUpgrade(prev, next)
 	// Never promote more-gapped / fragmented over a continuous last-good.
 	// Dual-strip sprawl can be longer in total span — length alone must not win.
-	if nextCont < prevCont-0.08 {
+	// Exception: real multi-lobe / figure-8 growth (D).
+	if nextCont < prevCont-0.06 && !lobeUp {
 		return false
 	}
 	if holey {
 		return false
+	}
+	// Prefer continuous last-good over a more fragmented candidate (dual/gap sprawl).
+	if prevCont >= 0.85 && nextCont < prevCont-0.04 && len(next) > len(prev) && !lobeUp {
+		return false
+	}
+	if lobeUp {
+		return true
 	}
 
 	qp := publishQuality(prev)

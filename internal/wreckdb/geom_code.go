@@ -8,8 +8,8 @@ import (
 // CurrentGeomCode versions learn/corridor published geometry.
 // Bump when asphalt draw rules change so Open/SetTrack auto-discards stale
 // last-good sections while keeping journeys + session_count.
-// a1 = asphalt-A dual-strip absorb / collinear bridge / stitch harden.
-const CurrentGeomCode = "a1"
+// e2 = asphalt hugs trail occupancy (trim empty + cover dense trails; e1 pack-seal kept).
+const CurrentGeomCode = "e2"
 
 const geomCodeMetaKey = "geom_code"
 

@@ -1,30 +1,44 @@
 package wreckdb
 
-import "math"
+import (
+	"math"
+	"sort"
+)
 
 // Proper learn road from current telemetry:
 //   journeys → occupancy corridor (asphalt strip) → centreline + dense-core width → ribbons.
 // Trails only prove samples exist; width hugs the dense racing core, not outer fence runoff.
 // Must work on oval, figure-8, custom — any layout journeys cover. No track-id hacks.
+// Product rule (e1): asphalt ⇔ live trail / pack evidence on the racing line — never empty invent.
 
 const (
 	occCellSize           = 3.0  // finer than graph cells — keep coverage continuous
 	occMinComponent       = 12   // cells
-	corridorMaxWidth      = 13.5 // asphalt-strip paint safety (still << fence 16)
+	corridorMaxWidth      = 11.5 // asphalt-strip paint safety (minimap stroke; was 13.5)
 	corridorMinWidth      = 2.0  // paint safety only when pack empty
-	corridorCoverPad      = 1.12 // pad so corner pack sits under fill
-	corridorLatPercentile = 0.84 // denser core + corner pack (still << fence 0.92)
-	corridorLatPercentileHi = 0.89 // light promote when sessions high (still << fence)
-	corridorLatReject     = 7.0  // metres — reject runoff / outer-fence laterals
+	corridorCoverPad      = 1.06 // light pad — avoid fence-blob inflation (was 1.12)
+	corridorLatPercentile = 0.78 // dense racing core (minimap-like; was 0.84)
+	corridorLatPercentileHi = 0.84 // session promote still ≪ fence 0.92 (was 0.89)
+	corridorLatReject     = 5.5  // metres — drop runoff / outer-fence laterals (was 7)
 	corridorCollapseDist  = 5.2  // tight double-strip only; wider pinches open via X-split
 	corridorGhostAbsorb   = 14.0 // mean-nearest under this → stacked same-asphalt ghost (was 11; residual dual oval)
 	corridorJoinSnap      = 52.0 // lobe↔straight / oval end snaps (was 40; half-oval gaps)
 	// Paperclip long arms: end-to-end collinear gaps often exceed join snap.
 	corridorCollinearGap = 95.0
 	corridorCollinearCos = 0.85 // same-way end tangents (reject opposite parallel)
-	// Driven samples farther than this from every section → orphan run (Bonebreaker lobe).
-	corridorOrphanDist = 12.0
-	corridorOrphanMinLen = 35.0 // metres of uncovered journey before we force cover
+	// Driven samples farther than this from every section → orphan run (oval gap / lobe).
+	corridorOrphanDist = 9.5
+	corridorOrphanMinLen = 22.0 // metres of uncovered journey before we force cover (was 35)
+	// e1: second pass — racing-line holes just outside fill (not only far orphans).
+	corridorOutsideFillDist = 2.0
+	corridorOutsideFillMinLen = 12.0
+	// Invent-tighten: bridge chords need pack evidence (no grey through empty grass).
+	bridgeEvidenceLat  = 6.5  // metres — near chord midpoints
+	bridgeEvidenceFrac = 0.50 // fraction of interior chord samples that must see driven hits
+	// e2: final silhouette must hug live trails — trim invent, cover dense holes.
+	trailHugTrimLat    = 7.0  // centreline vertex without pack within this → drop
+	trailHugMinKeepLen = 14.0 // metres — drop trimmed crumbs
+	occPaintMaxSeg     = 18.0 // occupancy paintSegment max (no jump-chord invent)
 )
 
 type occCell struct {
@@ -73,31 +87,436 @@ func corridorRoad(journeys []*Journey, sessions int) []Section {
 	out = dedupeOverlappingSections(out)
 	out = coverSectionsWithSamples(out, samples, sessions)
 	out = alignSectionsToPackMedian(out, samples)
-	out = stitchContinuousCorridors(out, corridorJoinSnap)
-	out = bridgeCollinearArmGaps(out, corridorCollinearGap)
+	out = stitchContinuousCorridors(out, corridorJoinSnap, samples)
+	out = bridgeCollinearArmGaps(out, corridorCollinearGap, samples)
 	out = bridgeOpenSectionJoins(out, corridorJoinSnap)
 	out = fuseMultiWayJunctions(out, corridorJoinSnap*0.55)
-	out = extendEndsAlongNeighbour(out, 4.5)
-	out = stitchContinuousCorridors(out, corridorJoinSnap) // re-merge after snaps
-	out = bridgeCollinearArmGaps(out, corridorCollinearGap)
-	out = absorbParallelGhostSections(out)                 // kill dual parallel oval strips
-	out = closeNearOpenRings(out, corridorJoinSnap)
-	out = explodeSelfCrossingSections(out) // Phase C: open X / bridge bow-tie → lobes
-	out = bridgeCollinearArmGaps(out, corridorCollinearGap)
+	out = extendEndsAlongNeighbour(out, 8.0) // soft join: overlap paint at lobe↔straight (harsh join)
+	out = stitchContinuousCorridors(out, corridorJoinSnap, samples) // re-merge after snaps
+	out = bridgeCollinearArmGaps(out, corridorCollinearGap, samples)
+	// Curve gaps: joinSnap only (not 1.25×) + driven evidence veto (invent-tighten).
+	// e1: when straight chord is empty, sealAlongDrivenPack follows live trails instead.
+	out = bridgeNearEndGaps(out, corridorJoinSnap, samples)
+	out = absorbParallelGhostSections(out) // kill dual parallel oval strips
+	out = closeNearOpenRings(out, corridorJoinSnap, samples)
+	out = explodeSelfCrossingSections(out) // open X / bridge bow-tie → lobes
+	out = bridgeCollinearArmGaps(out, corridorCollinearGap, samples)
+	out = bridgeNearEndGaps(out, corridorJoinSnap, samples)
 	out = absorbParallelGhostSections(out) // again after X-split ghosts
-	// Bonebreaker top-right / novel lobes: force cover where cars drove but spine missed.
+	// Oval missing arcs / Bonebreaker lobes: force cover where cars drove but spine missed.
 	out = bridgeOrphanDrivenRuns(out, usable, sessions)
-	out = bridgeCollinearArmGaps(out, corridorCollinearGap)
-	out = stitchContinuousCorridors(out, corridorJoinSnap)
-	// Orphan/stitch can reintroduce stacked same-asphalt strokes — final absorb.
+	out = bridgeCollinearArmGaps(out, corridorCollinearGap, samples)
+	out = bridgeNearEndGaps(out, corridorJoinSnap, samples)
+	out = stitchContinuousCorridors(out, corridorJoinSnap, samples)
+	out = closeNearOpenRings(out, corridorJoinSnap, samples) // seal near-closed oval after orphan stitch
+	out = extendEndsAlongNeighbour(out, 8.0)
+	// D: re-explode any bow-tie that stitch/orphan re-closed; never absorb crossing arms.
+	out = explodeSelfCrossingSections(out)
+	out = absorbParallelGhostSections(out)
+	// e1: after X is stable — emit trail holes just outside fill (no wide re-stitch).
+	out = bridgeOutsideFillRuns(out, usable, sessions)
+	out = absorbParallelGhostSections(out)
+	out = expandWidthToCoverPack(out, samples, sessions)
+	// e2: silhouette = trail occupancy. Use ALL journey samples (incl. short trail runs).
+	allPack := samplesFromJourneys(journeys)
+	if len(allPack) < len(samples) {
+		allPack = samples
+	}
+	out = hugTrailOccupancy(out, allPack, journeys, sessions)
+	return out
+}
+
+// hugTrailOccupancy: product rule — asphalt only where live trails/pack exist, and
+// everywhere dense trails exist. Trim invent chords/spurs; emit cover for holes.
+func hugTrailOccupancy(secs []Section, samples []RibbonPoint, journeys []*Journey, sessions int) []Section {
+	if len(secs) == 0 || len(samples) < 4 {
+		return secs
+	}
+	out := trimCentrelineToPack(secs, samples)
+	// Cover dense trail holes — include short journeys (live trails Monkie sees).
+	out = bridgeTrailHoles(out, journeys, samples, sessions)
+	out = bridgeNearEndGaps(out, corridorJoinSnap, samples)
+	out = absorbParallelGhostSections(out)
+	out = expandWidthToCoverPack(out, samples, sessions)
+	// Second trim after width/joins — kill any empty mid that reappeared.
+	out = trimCentrelineToPack(out, samples)
 	out = absorbParallelGhostSections(out)
 	out = expandWidthToCoverPack(out, samples, sessions)
 	return out
 }
 
+// bridgeTrailHoles: emit sections for contiguous trail samples outside asphalt fill.
+// Unlike orphan, does not require graphCellSize*8 journey length — short dense
+// trail runs still get asphalt (e2 hug).
+func bridgeTrailHoles(secs []Section, journeys []*Journey, samples []RibbonPoint, sessions int) []Section {
+	if len(samples) < 8 {
+		return secs
+	}
+	out := make([]Section, len(secs))
+	copy(out, secs)
+	added := 0
+	// Prefer journey order (racing-line continuity); fall back to raw pack chain.
+	cands := make([]*Journey, 0, len(journeys)+1)
+	for _, j := range journeys {
+		if j != nil && len(j.Samples) >= 4 {
+			cands = append(cands, j)
+		}
+	}
+	for _, j := range cands {
+		pts := journeyRibbonDense(j)
+		if len(pts) < graphMinSection {
+			continue
+		}
+		for _, run := range orphanDrivenRuns(out, pts, 1.25) {
+			if len(run) < graphMinSection || polylineLength(run) < 8 {
+				continue
+			}
+			// Must be backed by pack (live trails) — never invent.
+			hit := 0
+			for _, p := range run {
+				if nearestPriorDist(samples, p.X, p.Z) <= trailHugTrimLat {
+					hit++
+				}
+			}
+			if float64(hit)/float64(len(run)) < bridgeEvidenceFrac {
+				continue
+			}
+			run = softSmoothOpen(decimateRibbon(run, 1.2), 1)
+			if len(run) < graphMinSection {
+				continue
+			}
+			w := coverEnvelopeWidth(run, run, 8, sessions)
+			if w < corridorMinWidth+1 {
+				w = 8
+			}
+			out = append(out, Section{
+				Points: run,
+				Closed: false,
+				Width:  w,
+				Hits:   maxInt(4, len(run)/4),
+			})
+			added++
+		}
+	}
+	if added == 0 {
+		return secs
+	}
+	return out
+}
+
+// trimCentrelineToPack: drop centreline vertices with no nearby trail pack; split
+// into open arcs. Removes white asphalt through empty grass / invented spurs.
+func trimCentrelineToPack(secs []Section, samples []RibbonPoint) []Section {
+	if len(secs) == 0 || len(samples) < 4 {
+		return secs
+	}
+	out := make([]Section, 0, len(secs)+2)
+	for _, s := range secs {
+		parts := splitCentrelineByPack(s.Points, samples, trailHugTrimLat)
+		for _, pts := range parts {
+			if len(pts) < graphMinSection || polylineLength(pts) < trailHugMinKeepLen {
+				continue
+			}
+			ns := Section{
+				Points: pts,
+				Closed: false,
+				Hits:   s.Hits,
+				Width:  s.Width,
+			}
+			// Re-close only when ends nearly meet AND pack backs the close chord.
+			if len(pts) >= 28 {
+				a, b := pts[0], pts[len(pts)-1]
+				d := math.Hypot(a.X-b.X, a.Z-b.Z)
+				canClose := d <= corridorJoinSnap*0.55
+				if canClose && d >= 1.5 {
+					canClose = chordHasDrivenEvidence(a, b, samples)
+					var mid []RibbonPoint
+					if canClose {
+						mid = bridgePoints(a, b, d)
+					} else if m, ok := packPolylineBetween(a, b, samples); ok {
+						mid, canClose = m, true
+					}
+					if canClose && len(mid) > 0 {
+						pts = append(append([]RibbonPoint(nil), pts...), mid...)
+					}
+				}
+				if canClose {
+					pts = append(pts, pts[0])
+					ns.Points = pts
+					ns.Closed = true
+				}
+			}
+			out = append(out, ns)
+		}
+	}
+	if len(out) == 0 {
+		return secs // never wipe the whole map on a bad pack sample set
+	}
+	return out
+}
+
+// splitCentrelineByPack: maximal runs whose vertices sit near trail pack.
+func splitCentrelineByPack(pts []RibbonPoint, samples []RibbonPoint, maxLat float64) [][]RibbonPoint {
+	if len(pts) < 2 {
+		return nil
+	}
+	// Drop duplicate close vertex for closed rings.
+	if len(pts) >= 3 {
+		a, b := pts[0], pts[len(pts)-1]
+		if math.Hypot(a.X-b.X, a.Z-b.Z) < 0.5 {
+			pts = pts[:len(pts)-1]
+		}
+	}
+	var runs [][]RibbonPoint
+	var cur []RibbonPoint
+	flush := func() {
+		if len(cur) >= graphMinSection {
+			runs = append(runs, cur)
+		}
+		cur = nil
+	}
+	for _, p := range pts {
+		if nearestPriorDist(samples, p.X, p.Z) <= maxLat {
+			cur = append(cur, p)
+		} else {
+			flush()
+		}
+	}
+	flush()
+	return runs
+}
+
+// chordHasDrivenEvidence: true when the open chord a→b is backed by pack samples
+// (occupancy / live-trail evidence). Empty grass/void → false — do not invent asphalt.
+func chordHasDrivenEvidence(a, b RibbonPoint, samples []RibbonPoint) bool {
+	gap := math.Hypot(a.X-b.X, a.Z-b.Z)
+	if gap < 1.5 {
+		return true // trivial touch — no invented span
+	}
+	if len(samples) < 4 {
+		return false
+	}
+	n := int(gap/occCellSize) + 1
+	if n < 3 {
+		n = 3
+	}
+	if n > 28 {
+		n = 28
+	}
+	hit, total := 0, 0
+	for i := 1; i < n; i++ { // skip endpoints (already on section ends)
+		t := float64(i) / float64(n)
+		x := a.X*(1-t) + b.X*t
+		z := a.Z*(1-t) + b.Z*t
+		total++
+		if nearestPriorDist(samples, x, z) <= bridgeEvidenceLat {
+			hit++
+		}
+	}
+	if total == 0 {
+		return false
+	}
+	return float64(hit)/float64(total) >= bridgeEvidenceFrac
+}
+
+// packPolylineBetween: mid centreline from live trail/pack samples between a and b.
+// Used when the straight chord is empty but cars drove a curve/arc through the gap.
+// Empty void → false (invent-tighten preserved).
+func packPolylineBetween(a, b RibbonPoint, samples []RibbonPoint) ([]RibbonPoint, bool) {
+	gap := math.Hypot(a.X-b.X, a.Z-b.Z)
+	if gap < 3 || gap > corridorCollinearGap {
+		return nil, false
+	}
+	if len(samples) < 8 {
+		return nil, false
+	}
+	abx, abz := b.X-a.X, b.Z-a.Z
+	abulge := math.Max(bridgeEvidenceLat*1.25, gap*0.40)
+	type hit struct {
+		t float64
+		p RibbonPoint
+	}
+	hits := make([]hit, 0, 32)
+	for _, p := range samples {
+		t := ((p.X-a.X)*abx + (p.Z-a.Z)*abz) / (gap * gap)
+		if t < 0.04 || t > 0.96 {
+			continue
+		}
+		px := a.X + abx*t
+		pz := a.Z + abz*t
+		if math.Hypot(p.X-px, p.Z-pz) > abulge {
+			continue
+		}
+		hits = append(hits, hit{t: t, p: p})
+	}
+	if len(hits) < 4 {
+		return nil, false
+	}
+	sort.Slice(hits, func(i, j int) bool { return hits[i].t < hits[j].t })
+	nBins := int(gap/occCellSize) + 1
+	if nBins < 4 {
+		nBins = 4
+	}
+	if nBins > 28 {
+		nBins = 28
+	}
+	filled := make([]bool, nBins)
+	for _, h := range hits {
+		bi := int(h.t * float64(nBins))
+		if bi < 0 {
+			bi = 0
+		}
+		if bi >= nBins {
+			bi = nBins - 1
+		}
+		filled[bi] = true
+	}
+	nFill := 0
+	for _, f := range filled {
+		if f {
+			nFill++
+		}
+	}
+	if float64(nFill)/float64(nBins) < bridgeEvidenceFrac {
+		return nil, false
+	}
+	out := make([]RibbonPoint, 0, len(hits))
+	lastT := -1.0
+	for _, h := range hits {
+		if len(out) > 0 && h.t-lastT < 0.04 {
+			continue
+		}
+		out = append(out, h.p)
+		lastT = h.t
+	}
+	if len(out) < 3 {
+		return nil, false
+	}
+	return softSmoothOpen(decimateRibbon(out, 1.5), 1), true
+}
+
+// bridgeNearEndGaps joins open sections whose ends sit within maxGap even when
+// tangents are slightly curved (oval smoke gaps). Never merges crossing arms.
+// samples gates invent — empty chords are refused.
+func bridgeNearEndGaps(secs []Section, maxGap float64, samples []RibbonPoint) []Section {
+	if len(secs) < 2 || maxGap < 1 {
+		return secs
+	}
+	out := make([]Section, len(secs))
+	for i := range secs {
+		out[i] = secs[i]
+		out[i].Points = append([]RibbonPoint(nil), secs[i].Points...)
+	}
+	changed := true
+	for changed {
+		changed = false
+		for i := 0; i < len(out); i++ {
+			if out[i].Closed || len(out[i].Points) < 2 {
+				continue
+			}
+			for j := i + 1; j < len(out); j++ {
+				if out[j].Closed || len(out[j].Points) < 2 {
+					continue
+				}
+				if elevLayerDistinct(out[i].Points, out[j].Points) {
+					continue
+				}
+				if sectionsAreCrossingArms(out[i].Points, out[j].Points) {
+					continue
+				}
+				if joined, ok := tryCollinearEndJoin(out[i].Points, out[j].Points, maxGap, samples); ok {
+					out[i].Points = softSmoothOpen(joined, 1)
+				} else {
+					joined, ok := joinNearestEndsWithBridge(out[i].Points, out[j].Points, maxGap, samples)
+					if !ok {
+						continue
+					}
+					out[i].Points = softSmoothOpen(joined, 1)
+				}
+				out[i].Closed = false
+				if out[j].Hits > out[i].Hits {
+					out[i].Hits = out[j].Hits
+				}
+				if out[j].Width > out[i].Width {
+					out[i].Width = out[j].Width
+				}
+				out = append(out[:j], out[j+1:]...)
+				changed = true
+				break
+			}
+			if changed {
+				break
+			}
+		}
+	}
+	return out
+}
+
+// joinNearestEndsWithBridge connects two open polylines at their closest end pair
+// when the gap is within maxGap (curve-friendly; weaker than collinear gate).
+// Refuses chords without driven evidence (Bonebreaker empty horizontals).
+func joinNearestEndsWithBridge(a, b []RibbonPoint, maxGap float64, samples []RibbonPoint) ([]RibbonPoint, bool) {
+	if len(a) < 2 || len(b) < 2 || maxGap < 1 {
+		return nil, false
+	}
+	type cand struct {
+		pts []RibbonPoint
+		gap float64
+	}
+	var best *cand
+	consider := func(left, right []RibbonPoint) {
+		if len(left) < 2 || len(right) < 2 {
+			return
+		}
+		la, rb := left[len(left)-1], right[0]
+		gap := math.Hypot(la.X-rb.X, la.Z-rb.Z)
+		if gap > maxGap || gap < 0.35 {
+			return
+		}
+		// Reject large lateral jump (opposite oval arm / dual strip).
+		lt := endTangent(left, false)
+		midX := (la.X + rb.X) * 0.5
+		midZ := (la.Z + rb.Z) * 0.5
+		along := (midX-la.X)*lt.x + (midZ-la.Z)*lt.z
+		lat := math.Hypot(midX-la.X-lt.x*along, midZ-la.Z-lt.z*along)
+		if lat > 10.0 {
+			return
+		}
+		var mid []RibbonPoint
+		if chordHasDrivenEvidence(la, rb, samples) {
+			mid = bridgePoints(la, rb, gap)
+		} else {
+			// e1: straight chord empty — follow live trail pack through the gap.
+			var ok bool
+			mid, ok = packPolylineBetween(la, rb, samples)
+			if !ok {
+				return
+			}
+		}
+		bridged := append(append([]RibbonPoint(nil), left...), mid...)
+		bridged = append(bridged, right...)
+		if best == nil || gap < best.gap {
+			best = &cand{pts: bridged, gap: gap}
+		}
+	}
+	consider(a, b)
+	consider(a, reverseRibbonCopy(b))
+	consider(reverseRibbonCopy(a), b)
+	consider(reverseRibbonCopy(a), reverseRibbonCopy(b))
+	consider(b, a)
+	consider(b, reverseRibbonCopy(a))
+	consider(reverseRibbonCopy(b), a)
+	consider(reverseRibbonCopy(b), reverseRibbonCopy(a))
+	if best == nil {
+		return nil, false
+	}
+	return dedupeRibbonJoins(best.pts), true
+}
+
 // closeNearOpenRings: simple ovals whose ends nearly meet → closed (no X).
 // Dense pack often leaves a small end-gap that stitch alone won't seal.
-func closeNearOpenRings(secs []Section, maxGap float64) []Section {
+// e1: non-trivial close needs trail/pack evidence (no empty last→first invent).
+func closeNearOpenRings(secs []Section, maxGap float64, samples []RibbonPoint) []Section {
 	if maxGap < 1 {
 		return secs
 	}
@@ -116,18 +535,33 @@ func closeNearOpenRings(secs []Section, maxGap float64) []Section {
 		if d > maxGap {
 			continue
 		}
-		out[i].Closed = true
-		if len(out[i].Points) >= 3 {
-			out[i].Points = append([]RibbonPoint(nil), out[i].Points...)
-			out[i].Points[len(out[i].Points)-1] = out[i].Points[0]
+		pts := append([]RibbonPoint(nil), out[i].Points...)
+		if d > 1.5 {
+			var mid []RibbonPoint
+			if chordHasDrivenEvidence(a, b, samples) {
+				mid = bridgePoints(a, b, d)
+			} else {
+				var ok bool
+				mid, ok = packPolylineBetween(a, b, samples)
+				if !ok {
+					continue // refuse invent close across empty grass
+				}
+			}
+			if len(mid) > 0 {
+				pts = append(pts, mid...)
+			}
 		}
+		pts = append(pts, pts[0])
+		out[i].Points = pts
+		out[i].Closed = true
 	}
 	return out
 }
 
 // stitchContinuousCorridors: merge open sections whose ends meet into one road
 // so the centre doesn't split into detached segments on zoom.
-func stitchContinuousCorridors(secs []Section, joinDist float64) []Section {
+// samples veto empty invent chords.
+func stitchContinuousCorridors(secs []Section, joinDist float64, samples []RibbonPoint) []Section {
 	if len(secs) < 2 {
 		return secs
 	}
@@ -153,8 +587,12 @@ func stitchContinuousCorridors(secs []Section, joinDist float64) []Section {
 				if elevLayerDistinct(out[i].Points, out[j].Points) {
 					continue
 				}
+				// D: never stitch/collinear-rejoin X / opposite lobes (undoes explode).
+				if sectionsAreCrossingArms(out[i].Points, out[j].Points) {
+					continue
+				}
 				// Prefer collinear end-bridge (inserts mid points) when ends nearly meet.
-				if joined, ok := tryCollinearEndJoin(out[i].Points, out[j].Points, joinDist); ok {
+				if joined, ok := tryCollinearEndJoin(out[i].Points, out[j].Points, joinDist, samples); ok {
 					out[i].Points = softSmoothOpen(joined, 1)
 					out[i].Closed = false
 					if out[j].Hits > out[i].Hits {
@@ -167,11 +605,12 @@ func stitchContinuousCorridors(secs []Section, joinDist float64) []Section {
 					changed = true
 					break
 				}
-				if sectionsAreCrossingArms(out[i].Points, out[j].Points) {
-					continue
-				}
 				endGap := nearestEndGap(out[i].Points, out[j].Points)
 				if endGap > joinDist {
+					continue
+				}
+				// Non-trivial gap needs driven evidence (no empty concatenate invent).
+				if endGap >= 1.5 && !endsHaveDrivenEvidence(out[i].Points, out[j].Points, samples) {
 					continue
 				}
 				joined := concatenateNearPolylines(out[i].Points, out[j].Points, joinDist)
@@ -200,6 +639,25 @@ func stitchContinuousCorridors(secs []Section, joinDist float64) []Section {
 	return out
 }
 
+// endsHaveDrivenEvidence: closest end-pair chord has pack hits.
+func endsHaveDrivenEvidence(a, b []RibbonPoint, samples []RibbonPoint) bool {
+	if len(a) < 1 || len(b) < 1 {
+		return false
+	}
+	bestGap := math.MaxFloat64
+	var ba, bb RibbonPoint
+	for _, ea := range []RibbonPoint{a[0], a[len(a)-1]} {
+		for _, eb := range []RibbonPoint{b[0], b[len(b)-1]} {
+			d := math.Hypot(ea.X-eb.X, ea.Z-eb.Z)
+			if d < bestGap {
+				bestGap = d
+				ba, bb = ea, eb
+			}
+		}
+	}
+	return chordHasDrivenEvidence(ba, bb, samples)
+}
+
 // nearestEndGap is the smallest end-to-end distance across orientations.
 func nearestEndGap(a, b []RibbonPoint) float64 {
 	if len(a) < 1 || len(b) < 1 {
@@ -219,7 +677,8 @@ func nearestEndGap(a, b []RibbonPoint) float64 {
 	return best
 }
 
-// expandWidthToCoverPack: dense-core width; light session promote toward asphalt strip.
+// expandWidthToCoverPack: remeasure to dense-core asphalt strip (not expand-to-fence).
+// Always applies coverEnvelopeWidth so outer-exit fan / runoff cannot stick a fat prior.
 func expandWidthToCoverPack(secs []Section, samples []RibbonPoint, sessions int) []Section {
 	if len(secs) == 0 || len(samples) == 0 {
 		return secs
@@ -234,10 +693,7 @@ func expandWidthToCoverPack(secs []Section, samples []RibbonPoint, sessions int)
 		if len(near) < 4 {
 			near = filterSamplesSameElev(out[i].Points, samples)
 		}
-		w := coverEnvelopeWidth(out[i].Points, near, out[i].Width, sessions)
-		if w > out[i].Width {
-			out[i].Width = w
-		}
+		out[i].Width = coverEnvelopeWidth(out[i].Points, near, out[i].Width, sessions)
 	}
 	return out
 }
@@ -420,28 +876,64 @@ func fuseMultiWayJunctions(secs []Section, dist float64) []Section {
 }
 
 // explodeSelfCrossingSections: bow-tie / pinched ribbons → open arcs (iterate).
+// D: prefer materializeSectionsFromSpine (neck + X split) before force-cut.
 func explodeSelfCrossingSections(secs []Section) []Section {
 	if len(secs) == 0 {
 		return secs
 	}
 	cur := secs
-	for pass := 0; pass < 4; pass++ {
+	for pass := 0; pass < 5; pass++ {
 		var next []Section
 		stillXO := false
 		for _, s := range cur {
 			if len(s.Points) < graphMinSection {
 				continue
 			}
+			w := s.Width
+			if w < corridorMinWidth {
+				w = corridorMinWidth
+			}
 			// Closed anti-parallel pinch must open even when splitAtCrossovers is shy.
 			pinchedClosed := s.Closed && closedAntiParallelPinch(s.Points)
-			if !corridorHasCrossover(s.Points) && !pinchedClosed {
+			hasXO := corridorHasCrossover(s.Points)
+			// Closed Gerono/bow-tie often only shows junctions under circular sep —
+			// open-mode corridorHasCrossover is shy; try materialize first.
+			if !hasXO && !pinchedClosed {
+				if s.Closed {
+					mats := materializeSectionsFromSpine(s.Points, w, s.Hits, true)
+					if len(mats) >= 2 {
+						stillXO = true
+						for _, m := range mats {
+							if len(m.Points) < graphMinSection {
+								continue
+							}
+							m.Closed = false // open arcs share the X; never leave a closed bow-tie
+							if m.Width < w {
+								m.Width = w
+							}
+							next = append(next, m)
+						}
+						continue
+					}
+				}
 				next = append(next, s)
 				continue
 			}
 			stillXO = true
-			w := s.Width
-			if w < corridorMinWidth {
-				w = corridorMinWidth
+			// Prefer proper X materialize (shared junction nodes) over crude force-cut.
+			mats := materializeSectionsFromSpine(s.Points, w, s.Hits, s.Closed)
+			if len(mats) >= 2 {
+				for _, m := range mats {
+					if len(m.Points) < graphMinSection {
+						continue
+					}
+					m.Closed = false // open arcs share the X; never leave a closed bow-tie
+					if m.Width < w {
+						m.Width = w
+					}
+					next = append(next, m)
+				}
+				continue
 			}
 			parts := splitSectionOpenX(s.Points)
 			if len(parts) < 2 {
@@ -701,20 +1193,77 @@ func packCoveringSpine(journeys []*Journey, comp []cellKey, pack []RibbonPoint) 
 			if bestHit < 3 || len(bestPts) < graphMinSection {
 				break
 			}
-			spine = concatenateNearPolylines(spine, bestPts, corridorJoinSnap)
+			spine = concatenateAlongTrailEvidence(spine, bestPts, corridorJoinSnap, pack)
 			continue
 		}
-		spine = concatenateNearPolylines(spine, spines[best], corridorJoinSnap)
+		spine = concatenateAlongTrailEvidence(spine, spines[best], corridorJoinSnap, pack)
 	}
 	// Leftover outside pack: order by nearest-neighbour along journeys and append.
 	outside := packOutsideSpine(spine, pack, 10)
 	if len(outside) >= 8 {
 		extra := journeyPathCoveringPack(journeys, outside, 12)
 		if len(extra) >= graphMinSection {
-			spine = concatenateNearPolylines(spine, extra, corridorJoinSnap*1.6)
+			spine = concatenateAlongTrailEvidence(spine, extra, corridorJoinSnap*1.6, pack)
 		}
 	}
 	return spine
+}
+
+// concatenateAlongTrailEvidence: join spines only when the end gap has trail/pack
+// evidence (straight or pack-path). Far empty jumps are refused — no invent chord.
+func concatenateAlongTrailEvidence(a, b []RibbonPoint, maxJoin float64, samples []RibbonPoint) []RibbonPoint {
+	if len(a) < 2 {
+		return b
+	}
+	if len(b) < 2 {
+		return a
+	}
+	endsA := [2]RibbonPoint{a[0], a[len(a)-1]}
+	endsB := [2]RibbonPoint{b[0], b[len(b)-1]}
+	type mode struct {
+		gap       float64
+		revB, pre bool
+		ea, eb    RibbonPoint
+	}
+	best := mode{gap: maxJoin + 1}
+	try := func(gap float64, rB, pr bool, x, y RibbonPoint) {
+		if gap < best.gap {
+			best = mode{gap: gap, revB: rB, pre: pr, ea: x, eb: y}
+		}
+	}
+	try(math.Hypot(endsA[1].X-endsB[0].X, endsA[1].Z-endsB[0].Z), false, false, endsA[1], endsB[0])
+	try(math.Hypot(endsA[1].X-endsB[1].X, endsA[1].Z-endsB[1].Z), true, false, endsA[1], endsB[1])
+	try(math.Hypot(endsA[0].X-endsB[1].X, endsA[0].Z-endsB[1].Z), false, true, endsA[0], endsB[1])
+	try(math.Hypot(endsA[0].X-endsB[0].X, endsA[0].Z-endsB[0].Z), true, true, endsA[0], endsB[0])
+	if best.gap > maxJoin {
+		// No near join — keep a; orphan/outside-fill will cover b's trails separately.
+		return a
+	}
+	bb := append([]RibbonPoint(nil), b...)
+	if best.revB {
+		bb = reverseRibbon(bb)
+	}
+	var mid []RibbonPoint
+	if best.gap >= 1.5 {
+		if chordHasDrivenEvidence(best.ea, best.eb, samples) {
+			mid = bridgePoints(best.ea, best.eb, best.gap)
+		} else {
+			var ok bool
+			mid, ok = packPolylineBetween(best.ea, best.eb, samples)
+			if !ok {
+				return a
+			}
+		}
+	}
+	if best.pre {
+		if len(mid) > 0 {
+			return append(append(bb, mid...), a...)
+		}
+		return append(bb, a...)
+	}
+	out := append([]RibbonPoint(nil), a...)
+	out = append(out, mid...)
+	return append(out, bb...)
 }
 
 // journeyPathCoveringPack: densest journey subsequence that hits orphan pack cells.
@@ -947,8 +1496,11 @@ func absorbParallelGhostSections(secs []Section) []Section {
 			if !sectionsAreParallelGhost(kept[i], s) {
 				continue
 			}
-			// Prefer replacing a kept closed ring with an open arm.
-			if kept[i].Closed && !s.Closed {
+			// Prefer replacing a kept closed ring with a real open arm — never
+			// swap a full lobe for an outside-fill crumb (e1 figure-8 fail).
+			keepLen := polylineLength(kept[i].Points)
+			sLen := polylineLength(s.Points)
+			if kept[i].Closed && !s.Closed && sLen >= keepLen*0.55 {
 				s.Hits = maxInt(s.Hits, kept[i].Hits)
 				if kept[i].Width > s.Width {
 					s.Width = kept[i].Width
@@ -957,11 +1509,20 @@ func absorbParallelGhostSections(secs []Section) []Section {
 				absorbed = true
 				break
 			}
-			if s.Hits > kept[i].Hits {
-				kept[i].Hits = s.Hits
-			}
-			if s.Width > kept[i].Width {
-				kept[i].Width = s.Width
+			// Always keep the longer centreline when absorbing ghosts.
+			if sLen > keepLen*1.05 {
+				s.Hits = maxInt(s.Hits, kept[i].Hits)
+				if kept[i].Width > s.Width {
+					s.Width = kept[i].Width
+				}
+				kept[i] = s
+			} else {
+				if s.Hits > kept[i].Hits {
+					kept[i].Hits = s.Hits
+				}
+				if s.Width > kept[i].Width {
+					kept[i].Width = s.Width
+				}
 			}
 			absorbed = true
 			break
@@ -977,6 +1538,12 @@ func sectionsAreParallelGhost(a, b Section) bool {
 	if len(a.Points) < 2 || len(b.Points) < 2 {
 		return false
 	}
+	// D: never treat open-X / opposite lobes as parallel ghosts.
+	if sectionsAreCrossingArms(a.Points, b.Points) {
+		return false
+	}
+	ca, cb := sectionCentroid(a.Points), sectionCentroid(b.Points)
+	centDist := math.Hypot(ca.X-cb.X, ca.Z-cb.Z)
 	thresh := a.Width
 	if b.Width > thresh {
 		thresh = b.Width
@@ -985,24 +1552,30 @@ func sectionsAreParallelGhost(a, b Section) bool {
 	if thresh < corridorGhostAbsorb {
 		thresh = corridorGhostAbsorb
 	}
+	coverAB := sectionCoverFraction(a.Points, b.Points, thresh)
+	coverBA := sectionCoverFraction(b.Points, a.Points, thresh)
+	// Far centroids = distinct lobes — only absorb if mutual cover is high (true dual strip).
+	if centDist > 70 && coverAB < 0.55 && coverBA < 0.55 {
+		return false
+	}
 	// Looser cover — residual dual ovals often sit at ~45–55% mutual after half-shift.
 	coverFrac := 0.42
 	dAB := meanNearestDist(a.Points, b.Points)
 	dBA := meanNearestDist(b.Points, a.Points)
-	if dAB <= thresh && sectionCoverFraction(a.Points, b.Points, thresh) >= coverFrac {
+	if dAB <= thresh && coverAB >= coverFrac {
 		return true
 	}
-	if dBA <= thresh && sectionCoverFraction(b.Points, a.Points, thresh) >= coverFrac {
+	if dBA <= thresh && coverBA >= coverFrac {
 		return true
 	}
 	// Both mean-nearest under ghost band → stacked same asphalt even if cover is patchy.
-	if dAB <= corridorGhostAbsorb*1.15 && dBA <= corridorGhostAbsorb*1.15 {
+	// Skip when centroids are far (neck-only proximity on a figure-8).
+	if centDist <= 70 && dAB <= corridorGhostAbsorb*1.15 && dBA <= corridorGhostAbsorb*1.15 {
 		return true
 	}
 	// Short fragment on the SAME arm only — opposite-lobe centroids must survive.
 	la, lb := polylineLength(a.Points), polylineLength(b.Points)
-	ca, cb := sectionCentroid(a.Points), sectionCentroid(b.Points)
-	sameArm := math.Hypot(ca.X-cb.X, ca.Z-cb.Z) <= 80
+	sameArm := centDist <= 80
 	if sameArm && la > 1 && lb > 1 {
 		shortNear := (la < lb*0.55 && dBA <= thresh*1.75) || (lb < la*0.55 && dAB <= thresh*1.75)
 		if shortNear {
@@ -1015,8 +1588,7 @@ func sectionsAreParallelGhost(a, b Section) bool {
 		if dBA < closeD {
 			closeD = dBA
 		}
-		if closeD <= 36 && (sectionCoverFraction(a.Points, b.Points, 30) >= 0.35 ||
-			sectionCoverFraction(b.Points, a.Points, 30) >= 0.35) {
+		if closeD <= 36 && (coverAB >= 0.35 || coverBA >= 0.35) {
 			return true
 		}
 	}
@@ -1054,7 +1626,7 @@ func sectionCoverFraction(main, other []RibbonPoint, dist float64) float64 {
 }
 
 // sectionsAreCrossingArms: true when paths meet with near-perpendicular tangents
-// (open X) — must not absorb into one ribbon.
+// (open X) — must not absorb or near-end-bridge into one ribbon.
 func sectionsAreCrossingArms(a, b []RibbonPoint) bool {
 	if len(a) < 3 || len(b) < 3 {
 		return false
@@ -1063,22 +1635,81 @@ func sectionsAreCrossingArms(a, b []RibbonPoint) bool {
 	tb := polylineTangents(b)
 	meets := 0
 	cross := 0
+	wideMeet := 0
+	wideCross := 0
 	stepA := maxInt(1, len(a)/40)
 	stepB := maxInt(1, len(b)/40)
 	for i := 0; i < len(a); i += stepA {
 		for j := 0; j < len(b); j += stepB {
 			d := math.Hypot(a[i].X-b[j].X, a[i].Z-b[j].Z)
-			if d > crossoverShallowDist {
-				continue
-			}
-			meets++
 			dot := ta[i][0]*tb[j][0] + ta[i][1]*tb[j][1]
-			if math.Abs(dot) < crossoverAlignDot {
-				cross++
+			perp := math.Abs(dot) < crossoverAlignDot
+			if d <= crossoverShallowDist {
+				meets++
+				if perp {
+					cross++
+				}
+			}
+			// D: slightly wider window for Bonebreaker X arms that kiss outside shallow dist.
+			if d <= crossoverDist*0.85 {
+				wideMeet++
+				if perp {
+					wideCross++
+				}
 			}
 		}
 	}
-	return meets >= 2 && cross*2 >= meets
+	if meets >= 2 && cross*2 >= meets {
+		return true
+	}
+	// Distinct lobes with at least one clear perpendicular meet.
+	ca, cb := sectionCentroid(a), sectionCentroid(b)
+	centDist := math.Hypot(ca.X-cb.X, ca.Z-cb.Z)
+	if centDist > 35 && wideMeet >= 1 && wideCross >= 1 {
+		return true
+	}
+	// D: post-explode figure-8 lobes share ONE junction cluster; body cover ≈ 0.
+	// Collinear end-join would undo the X-split — refuse. Oval half-arcs meet at
+	// TWO distant gap sites (end diameter large) and must still be allowed to seal.
+	if centDist > 40 && endsShareSingleJunctionCluster(a, b) {
+		thresh := 12.0
+		cover := sectionCoverFraction(a, b, thresh)
+		if c2 := sectionCoverFraction(b, a, thresh); c2 > cover {
+			cover = c2
+		}
+		if cover < 0.30 {
+			return true
+		}
+	}
+	return false
+}
+
+// endsShareSingleJunctionCluster: all four open ends sit in one tight ball (X/neck).
+func endsShareSingleJunctionCluster(a, b []RibbonPoint) bool {
+	if len(a) < 2 || len(b) < 2 {
+		return false
+	}
+	ends := [4]RibbonPoint{a[0], a[len(a)-1], b[0], b[len(b)-1]}
+	maxD := 0.0
+	minAB := math.MaxFloat64
+	for i := 0; i < 4; i++ {
+		for j := i + 1; j < 4; j++ {
+			d := math.Hypot(ends[i].X-ends[j].X, ends[i].Z-ends[j].Z)
+			if d > maxD {
+				maxD = d
+			}
+		}
+	}
+	for _, ea := range []RibbonPoint{a[0], a[len(a)-1]} {
+		for _, eb := range []RibbonPoint{b[0], b[len(b)-1]} {
+			d := math.Hypot(ea.X-eb.X, ea.Z-eb.Z)
+			if d < minAB {
+				minAB = d
+			}
+		}
+	}
+	// One cluster: ends pairwise close, and at least one A↔B pair near.
+	return maxD <= crossoverDist*2.0 && minAB <= crossoverDist*1.5
 }
 
 func corridorPackOutside(secs []Section, samples []RibbonPoint) int {
@@ -1329,9 +1960,12 @@ func buildOccupancy(journeys []*Journey) (map[cellKey]*occCell, []RibbonPoint) {
 				c.Z = (c.Z*w + p.Z) / (w + 1)
 				c.Hits++
 			}
-			// Paint cells along the segment so small gaps don't shatter the corridor.
+			// Paint cells along short segments only — long jumps invent occupancy chords.
 			if prev != nil {
-				paintSegment(cells, *prev, p)
+				seg := math.Hypot(p.X-prev.X, p.Z-prev.Z)
+				if seg <= occPaintMaxSeg {
+					paintSegment(cells, *prev, p)
+				}
 			}
 			prev = &p
 		}
@@ -1341,7 +1975,7 @@ func buildOccupancy(journeys []*Journey) (map[cellKey]*occCell, []RibbonPoint) {
 
 func paintSegment(cells map[cellKey]*occCell, a, b RibbonPoint) {
 	dist := math.Hypot(b.X-a.X, b.Z-a.Z)
-	if dist < 0.5 {
+	if dist < 0.5 || dist > occPaintMaxSeg {
 		return
 	}
 	steps := int(dist/occCellSize) + 1
@@ -1684,11 +2318,10 @@ func corridorGeometry(spine []RibbonPoint, samples []RibbonPoint, sessions int) 
 		center = decimateRibbon(center, 1.0)
 	}
 
-	_ = sessions
 	// Seed only — emit/polish recomputes from each section's owned pack.
 	width := 0.0
 	if len(absLats) >= 8 {
-		width = percentileFloat(absLats, corridorLatPercentile) * 2 * corridorCoverPad
+		width = percentileFloat(absLats, asphaltLatPercentile(sessions)) * 2 * corridorCoverPad
 	}
 	width = clampCorridorWidth(width)
 
@@ -1940,7 +2573,8 @@ func openClosedNearJoins(secs []Section, dist float64) []Section {
 
 // bridgeCollinearArmGaps merges open fragments that are end-to-end on the same
 // heading (paperclip long straights). Does NOT join opposite parallels.
-func bridgeCollinearArmGaps(secs []Section, maxGap float64) []Section {
+// samples veto empty invent chords.
+func bridgeCollinearArmGaps(secs []Section, maxGap float64, samples []RibbonPoint) []Section {
 	if len(secs) < 2 || maxGap < 1 {
 		return secs
 	}
@@ -1963,7 +2597,11 @@ func bridgeCollinearArmGaps(secs []Section, maxGap float64) []Section {
 				if elevLayerDistinct(out[i].Points, out[j].Points) {
 					continue
 				}
-				joined, ok := tryCollinearEndJoin(out[i].Points, out[j].Points, maxGap)
+				// D: collinear join must not glue exploded figure-8 lobes back together.
+				if sectionsAreCrossingArms(out[i].Points, out[j].Points) {
+					continue
+				}
+				joined, ok := tryCollinearEndJoin(out[i].Points, out[j].Points, maxGap, samples)
 				if !ok {
 					continue
 				}
@@ -1987,7 +2625,7 @@ func bridgeCollinearArmGaps(secs []Section, maxGap float64) []Section {
 	return out
 }
 
-func tryCollinearEndJoin(a, b []RibbonPoint, maxGap float64) ([]RibbonPoint, bool) {
+func tryCollinearEndJoin(a, b []RibbonPoint, maxGap float64, samples []RibbonPoint) ([]RibbonPoint, bool) {
 	type cand struct {
 		pts  []RibbonPoint
 		gap  float64
@@ -2000,7 +2638,8 @@ func tryCollinearEndJoin(a, b []RibbonPoint, maxGap float64) ([]RibbonPoint, boo
 		}
 		lt := endTangent(left, false)  // outbound at tail
 		rh := endTangent(right, true)  // inbound at head (direction along right)
-		gap := math.Hypot(left[len(left)-1].X-right[0].X, left[len(left)-1].Z-right[0].Z)
+		la, rb := left[len(left)-1], right[0]
+		gap := math.Hypot(la.X-rb.X, la.Z-rb.Z)
 		if gap > maxGap || gap < 0.5 {
 			return
 		}
@@ -2009,15 +2648,25 @@ func tryCollinearEndJoin(a, b []RibbonPoint, maxGap float64) ([]RibbonPoint, boo
 			return
 		}
 		// Lateral offset: reject parallel opposite strand (paperclip other side).
-		midX := (left[len(left)-1].X + right[0].X) * 0.5
-		midZ := (left[len(left)-1].Z + right[0].Z) * 0.5
-		along := (midX-left[len(left)-1].X)*lt.x + (midZ-left[len(left)-1].Z)*lt.z
-		lat := math.Hypot(midX-left[len(left)-1].X-lt.x*along, midZ-left[len(left)-1].Z-lt.z*along)
+		midX := (la.X + rb.X) * 0.5
+		midZ := (la.Z + rb.Z) * 0.5
+		along := (midX-la.X)*lt.x + (midZ-la.Z)*lt.z
+		lat := math.Hypot(midX-la.X-lt.x*along, midZ-la.Z-lt.z*along)
 		// Allow up to ~asphalt half-width so mild exit drift still seals the arm.
 		if lat > 8.0 {
 			return
 		}
-		bridged := append(append([]RibbonPoint(nil), left...), bridgePoints(left[len(left)-1], right[0], gap)...)
+		var mid []RibbonPoint
+		if chordHasDrivenEvidence(la, rb, samples) {
+			mid = bridgePoints(la, rb, gap)
+		} else {
+			var ok bool
+			mid, ok = packPolylineBetween(la, rb, samples)
+			if !ok {
+				return
+			}
+		}
+		bridged := append(append([]RibbonPoint(nil), left...), mid...)
 		bridged = append(bridged, right...)
 		if best == nil || gap < best.gap || (math.Abs(gap-best.gap) < 1 && cos > best.cos) {
 			best = &cand{pts: bridged, gap: gap, cos: cos}
@@ -2184,15 +2833,27 @@ func clampCorridorWidth(w float64) float64 {
 // ensureDrivenCover: after blend/prior, restore dense-core width under owned pack
 // and force-cover orphan driven runs (Bonebreaker top-right class).
 func ensureDrivenCover(secs []Section, journeys []*Journey) []Section {
-	secs = coverSectionsWithSamples(secs, samplesFromJourneys(journeys), 1)
+	pack := samplesFromJourneys(journeys)
+	secs = coverSectionsWithSamples(secs, pack, 1)
 	secs = bridgeOrphanDrivenRuns(secs, journeys, 1)
-	secs = bridgeCollinearArmGaps(secs, corridorCollinearGap)
+	secs = bridgeOutsideFillRuns(secs, journeys, 1)
+	secs = bridgeCollinearArmGaps(secs, corridorCollinearGap, pack)
 	return secs
 }
 
 // bridgeOrphanDrivenRuns finds contiguous journey stretches that sit outside every
 // section and either stitches them onto nearest ends or emits a new open section.
 func bridgeOrphanDrivenRuns(secs []Section, journeys []*Journey, sessions int) []Section {
+	return bridgeDrivenRunsAt(secs, journeys, sessions, corridorOrphanDist, corridorOrphanMinLen, true)
+}
+
+// bridgeOutsideFillRuns: e1 — racing-line holes just outside asphalt fill (trails
+// present). Emit-only (no wide stitch) so figure-8 explode arms are not re-glued.
+func bridgeOutsideFillRuns(secs []Section, journeys []*Journey, sessions int) []Section {
+	return bridgeDrivenRunsAt(secs, journeys, sessions, corridorOutsideFillDist, corridorOutsideFillMinLen, false)
+}
+
+func bridgeDrivenRunsAt(secs []Section, journeys []*Journey, sessions int, outsideDist, minLen float64, allowStitch bool) []Section {
 	usable := filterUsableJourneys(journeys)
 	if len(usable) == 0 {
 		return secs
@@ -2200,45 +2861,48 @@ func bridgeOrphanDrivenRuns(secs []Section, journeys []*Journey, sessions int) [
 	out := make([]Section, len(secs))
 	copy(out, secs)
 	added := 0
+	pack := samplesFromJourneys(usable)
 	for _, j := range usable {
 		pts := journeyRibbonDense(j)
 		if len(pts) < graphMinSection {
 			continue
 		}
-		for _, run := range orphanDrivenRuns(out, pts, corridorOrphanDist) {
-			if polylineLength(run) < corridorOrphanMinLen || len(run) < graphMinSection {
+		for _, run := range orphanDrivenRuns(out, pts, outsideDist) {
+			if polylineLength(run) < minLen || len(run) < graphMinSection {
 				continue
 			}
 			run = softSmoothOpen(decimateRibbon(run, 1.2), 1)
 			if len(run) < graphMinSection {
 				continue
 			}
-			// Prefer stitching onto an existing open end (same lobe continuity).
 			stitched := false
-			for i := range out {
-				if out[i].Closed || len(out[i].Points) < 2 {
-					continue
-				}
-				if elevLayerDistinct(out[i].Points, run) {
-					continue
-				}
-				joined, ok := tryCollinearEndJoin(out[i].Points, run, corridorCollinearGap)
-				if !ok {
-					// Wider snap for novel lobe ↔ main body.
-					joined, ok = tryCollinearEndJoin(out[i].Points, run, corridorJoinSnap*1.8)
-				}
-				if !ok {
-					cont := concatenateNearPolylines(out[i].Points, run, corridorJoinSnap*1.8)
-					if len(cont) > len(out[i].Points)+graphMinSection/2 {
-						out[i].Points = softSmoothOpen(cont, 1)
-						stitched = true
-						break
+			if allowStitch {
+				// Prefer stitching onto an existing open end (same lobe continuity).
+				for i := range out {
+					if out[i].Closed || len(out[i].Points) < 2 {
+						continue
 					}
-					continue
+					if elevLayerDistinct(out[i].Points, run) {
+						continue
+					}
+					if sectionsAreCrossingArms(out[i].Points, run) {
+						continue
+					}
+					joined, ok := tryCollinearEndJoin(out[i].Points, run, corridorCollinearGap, pack)
+					if !ok {
+						// Wider snap for novel lobe ↔ main body.
+						joined, ok = tryCollinearEndJoin(out[i].Points, run, corridorJoinSnap*1.8, pack)
+					}
+					if !ok {
+						joined, ok = joinNearestEndsWithBridge(out[i].Points, run, corridorJoinSnap*1.8, pack)
+					}
+					if !ok {
+						continue
+					}
+					out[i].Points = softSmoothOpen(joined, 1)
+					stitched = true
+					break
 				}
-				out[i].Points = softSmoothOpen(joined, 1)
-				stitched = true
-				break
 			}
 			if stitched {
 				added++
@@ -2264,6 +2928,7 @@ func bridgeOrphanDrivenRuns(secs []Section, journeys []*Journey, sessions int) [
 }
 
 // orphanDrivenRuns: maximal contiguous subsequences whose points are far from every section.
+// outsideDist is metres beyond asphalt fill (nearestSectionDist already subtracts half-width).
 func orphanDrivenRuns(secs []Section, pts []RibbonPoint, orphanDist float64) [][]RibbonPoint {
 	if len(pts) < 2 {
 		return nil

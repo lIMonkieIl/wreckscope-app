@@ -55,7 +55,12 @@ func TestBridgeCollinearArmGapsLongStraight(t *testing.T) {
 		Width:  8, Hits: 10, Closed: false,
 	}
 	gap := math.Hypot(205-120, 4-1)
-	got := bridgeCollinearArmGaps([]Section{left, right}, corridorCollinearGap)
+	pack := append(append([]RibbonPoint(nil), left.Points...), right.Points...)
+	for i := 1; i <= 10; i++ {
+		t := float64(i) / 11
+		pack = append(pack, RibbonPoint{X: 120*(1-t) + 205*t, Z: 1*(1-t) + 4*t})
+	}
+	got := bridgeCollinearArmGaps([]Section{left, right}, corridorCollinearGap, pack)
 	if len(got) != 1 {
 		t.Fatalf("collinear ~%.0fm gap should bridge to 1, got %d (gap const=%.0f)", gap, len(got), corridorCollinearGap)
 	}
@@ -71,7 +76,12 @@ func TestStitchContinuousCorridorsNearEnds(t *testing.T) {
 	ea := a.Points[len(a.Points)-1]
 	hb := b.Points[0]
 	gap := math.Hypot(ea.X-hb.X, ea.Z-hb.Z)
-	got := stitchContinuousCorridors([]Section{a, b}, corridorJoinSnap)
+	pack := append(append([]RibbonPoint(nil), a.Points...), b.Points...)
+	for i := 1; i <= 6; i++ {
+		t := float64(i) / 7
+		pack = append(pack, RibbonPoint{X: ea.X*(1-t) + hb.X*t, Z: ea.Z*(1-t) + hb.Z*t})
+	}
+	got := stitchContinuousCorridors([]Section{a, b}, corridorJoinSnap, pack)
 	if len(got) != 1 {
 		t.Fatalf("near-end half-ovals should stitch to 1, got %d (end gap=%.1f, snap=%.0f)", len(got), gap, corridorJoinSnap)
 	}

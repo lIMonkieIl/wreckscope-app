@@ -11,7 +11,7 @@ const (
 	parallelCollapseDist = 16.0 // self-overlap corridor merge (anti/parallel)
 	parallelMinSepPts    = 10   // don't merge local bends; only distant revisits
 	parallelAlignDot     = 0.55 // |tangent·tangent|; low keeps figure-8 crossovers
-	elevSepMetres        = 3.8  // |ΔY| above this → other elev layer (Phase C: catch more over/under)
+	elevSepMetres        = 3.5  // |ΔY| above this → other elev layer (D: clearer over/under)
 	junctionSnapMetres   = 16.0 // end↔end and T-junction snap
 	corridorAbsorbDist   = 32.0 // mean-nearest under this → never emit second ribbon (kills multi-strip)
 	gapFillDist          = 12.0 // journey samples farther from spine get spliced in

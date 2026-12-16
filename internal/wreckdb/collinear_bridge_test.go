@@ -15,7 +15,12 @@ func TestBridgeCollinearArmGaps(t *testing.T) {
 		Points: []RibbonPoint{{X: 130, Z: 0}, {X: 170, Z: 0}, {X: 210, Z: 0}},
 		Width:  10, Hits: 8,
 	}
-	out := bridgeCollinearArmGaps([]Section{a, b}, corridorCollinearGap)
+	pack := []RibbonPoint{
+		{X: 0, Z: 0}, {X: 40, Z: 0}, {X: 80, Z: 0},
+		{X: 100, Z: 0}, {X: 115, Z: 0},
+		{X: 130, Z: 0}, {X: 170, Z: 0}, {X: 210, Z: 0},
+	}
+	out := bridgeCollinearArmGaps([]Section{a, b}, corridorCollinearGap, pack)
 	if len(out) != 1 {
 		t.Fatalf("collinear arm gap should merge to 1, got %d", len(out))
 	}
@@ -27,7 +32,7 @@ func TestBridgeCollinearArmGaps(t *testing.T) {
 		Points: []RibbonPoint{{X: 210, Z: 18}, {X: 170, Z: 18}, {X: 130, Z: 18}},
 		Width:  10, Hits: 8,
 	}
-	out2 := bridgeCollinearArmGaps([]Section{a, opp}, corridorCollinearGap)
+	out2 := bridgeCollinearArmGaps([]Section{a, opp}, corridorCollinearGap, pack)
 	if len(out2) != 2 {
 		t.Fatalf("opposite parallel must stay 2 sections, got %d", len(out2))
 	}
