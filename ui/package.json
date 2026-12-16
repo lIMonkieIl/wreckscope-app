@@ -16,7 +16,7 @@
     "@skeletonlabs/skeleton": "5.0.6",
     "@skeletonlabs/skeleton-svelte": "5.0.6",
     "@wailsio/runtime": "3.1.0",
-    "svelte": "^5.55.7"
+    "svelte": "^5.61.1"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.2",

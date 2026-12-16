@@ -53,7 +53,7 @@ export interface DetectionSettings {
 	/** Racer / medic marker style = SVG stem under static/markers/{racer,medic}/. */
 	racerMarkerStyle?: string;
 	medicMarkerStyle?: string;
-	/** Marker opacity 5–100 / size 50–160 (nested under each style picker). */
+	/** Marker opacity 5–100 / body size 25–300 / overlay size 40–200 (nested under each style picker). */
 	racerMarkerOpacityPct?: number;
 	racerMarkerSizePct?: number;
 	medicMarkerOpacityPct?: number;

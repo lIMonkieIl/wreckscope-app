@@ -48,7 +48,7 @@ type Settings struct {
 	// RacerMarkerStyle / MedicMarkerStyle: SVG stem under ui/static/markers/{racer,medic}/ (legacy g–l → a–f).
 	RacerMarkerStyle string `json:"racerMarkerStyle,omitempty"`
 	MedicMarkerStyle string `json:"medicMarkerStyle,omitempty"`
-	// Racer/Medic marker opacity (5–100) and size (50–160). 0/omitted → 100.
+	// Racer/Medic marker opacity (5–100), body size (25–300), overlay size (40–200). 0/omitted → 100.
 	RacerMarkerOpacityPct int `json:"racerMarkerOpacityPct,omitempty"`
 	RacerMarkerSizePct    int `json:"racerMarkerSizePct,omitempty"`
 	MedicMarkerOpacityPct int `json:"medicMarkerOpacityPct,omitempty"`
@@ -91,22 +91,24 @@ type Settings struct {
 func Default() Settings {
 	return Settings{
 		Settings:              recovery.Settings{CautionSeconds: 1.0, AlertSeconds: 3.5, SpeedThreshold: 3.0},
-		FieldColour:           "#45d4ac",
-		MedicColour:           "#4fd1c5",
-		UrgentColour:          "#f85e63",
-		WarningColour:         "#ffc66e",
-		SectorColour:          "#9ca6adb3",
-		FinishColour:          "#ff6268e6",
-		StartColour:           "#5ec8ffe6",
-		RacerMarkerStyle:      "b",
-		MedicMarkerStyle:      "a",
-		RacerMarkerOpacityPct: 100,
-		RacerMarkerSizePct:    100,
-		MedicMarkerOpacityPct: 100,
-		MedicMarkerSizePct:    100,
-		RacerOverlaySizePct:   100,
-		MedicOverlaySizePct:   100,
-		TrackColour:           "#9aa8b0e0",
+		FieldColour:             "#45d4ac",
+		MedicColour:             "#55c3feff",
+		UrgentColour:            "#f85e63",
+		WarningColour:           "#ffc66e",
+		SectorColour:            "#9ca6adb3",
+		FinishColour:            "#ff6268e6",
+		StartColour:             "#5ec8ffe6",
+		RacerMarkerStyle:        "sedan",
+		MedicMarkerStyle:        "wrecker",
+		RacerMarkerOpacityPct:   100,
+		RacerMarkerSizePct:      229,
+		MedicMarkerOpacityPct:   100,
+		MedicMarkerSizePct:      226,
+		RacerOverlaySizePct:     100,
+		MedicOverlaySizePct:     100,
+		MedicOverlayHideOutline: true,
+		MedicOverlayHide:        true,
+		TrackColour:             "#9aa8b0e0",
 		TrailOpacityPct:       70,
 		TrailLengthM:          500,
 		SpeedUnit:             "km/h",
@@ -130,21 +132,21 @@ func Normalize(s, fallback Settings) Settings {
 	s.Theme, s.Mode = normalizeAppearance(s.Theme, s.Mode, fallback.Theme, fallback.Mode)
 	s.View = normalizeView(s.View, fallback.View)
 	s.FieldColour = normalizeColour(s.FieldColour, fallback.FieldColour, "#45d4ac")
-	s.MedicColour = normalizeColour(s.MedicColour, fallback.MedicColour, "#4fd1c5")
+	s.MedicColour = normalizeColour(s.MedicColour, fallback.MedicColour, "#55c3feff")
 	s.UrgentColour = normalizeColour(s.UrgentColour, fallback.UrgentColour, "#f85e63")
 	s.WarningColour = normalizeColour(s.WarningColour, fallback.WarningColour, "#ffc66e")
 	s.SectorColour = normalizeColour(s.SectorColour, fallback.SectorColour, "#9ca6adb3")
 	s.FinishColour = normalizeColour(s.FinishColour, fallback.FinishColour, "#ff6268e6")
 	s.StartColour = normalizeColour(s.StartColour, fallback.StartColour, "#5ec8ffe6")
 	s.TrackColour = normalizeColour(s.TrackColour, fallback.TrackColour, "#9aa8b0e0")
-	s.RacerMarkerStyle = normalizeMarkerStyle(s.RacerMarkerStyle, fallback.RacerMarkerStyle, "b")
-	s.MedicMarkerStyle = normalizeMarkerStyle(s.MedicMarkerStyle, fallback.MedicMarkerStyle, "a")
+	s.RacerMarkerStyle = normalizeMarkerStyle(s.RacerMarkerStyle, fallback.RacerMarkerStyle, "sedan")
+	s.MedicMarkerStyle = normalizeMarkerStyle(s.MedicMarkerStyle, fallback.MedicMarkerStyle, "wrecker")
 	s.RacerMarkerOpacityPct = normalizeTrailOpacityPct(s.RacerMarkerOpacityPct, fallback.RacerMarkerOpacityPct, 100)
 	s.MedicMarkerOpacityPct = normalizeTrailOpacityPct(s.MedicMarkerOpacityPct, fallback.MedicMarkerOpacityPct, 100)
-	s.RacerMarkerSizePct = normalizeMarkerSizePct(s.RacerMarkerSizePct, fallback.RacerMarkerSizePct, 100)
-	s.MedicMarkerSizePct = normalizeMarkerSizePct(s.MedicMarkerSizePct, fallback.MedicMarkerSizePct, 100)
-	s.RacerOverlaySizePct = normalizeMarkerSizePct(s.RacerOverlaySizePct, fallback.RacerOverlaySizePct, 100)
-	s.MedicOverlaySizePct = normalizeMarkerSizePct(s.MedicOverlaySizePct, fallback.MedicOverlaySizePct, 100)
+	s.RacerMarkerSizePct = normalizeMarkerBodySizePct(s.RacerMarkerSizePct, fallback.RacerMarkerSizePct, 229)
+	s.MedicMarkerSizePct = normalizeMarkerBodySizePct(s.MedicMarkerSizePct, fallback.MedicMarkerSizePct, 226)
+	s.RacerOverlaySizePct = normalizeMarkerOverlaySizePct(s.RacerOverlaySizePct, fallback.RacerOverlaySizePct, 100)
+	s.MedicOverlaySizePct = normalizeMarkerOverlaySizePct(s.MedicOverlaySizePct, fallback.MedicOverlaySizePct, 100)
 	s.RacerOverlayOffsetE = normalizeMarkerOverlayOffset(s.RacerOverlayOffsetE, fallback.RacerOverlayOffsetE)
 	s.RacerOverlayOffsetN = normalizeMarkerOverlayOffset(s.RacerOverlayOffsetN, fallback.RacerOverlayOffsetN)
 	s.MedicOverlayOffsetE = normalizeMarkerOverlayOffset(s.MedicOverlayOffsetE, fallback.MedicOverlayOffsetE)
@@ -155,11 +157,23 @@ func Normalize(s, fallback Settings) Settings {
 	return s
 }
 
-func normalizeMarkerSizePct(value, fallback, brand int) int {
-	if value >= 50 && value <= 160 {
+// Marker body scale (Settings / map markScale). Matches UI MARKER_BODY_SIZE.
+func normalizeMarkerBodySizePct(value, fallback, brand int) int {
+	if value >= 25 && value <= 300 {
 		return value
 	}
-	if fallback >= 50 && fallback <= 160 {
+	if fallback >= 25 && fallback <= 300 {
+		return fallback
+	}
+	return brand
+}
+
+// Place # / medic cross overlay scale. Matches UI MARKER_OVERLAY_SIZE.
+func normalizeMarkerOverlaySizePct(value, fallback, brand int) int {
+	if value >= 40 && value <= 200 {
+		return value
+	}
+	if fallback >= 40 && fallback <= 200 {
 		return fallback
 	}
 	return brand

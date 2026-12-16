@@ -88,7 +88,7 @@ export interface Settings {
     "medicMarkerStyle"?: string;
 
     /**
-     * Racer/Medic marker opacity (5–100) and size (50–160). 0/omitted → 100.
+     * Racer/Medic marker opacity (5–100), body size (25–300), overlay size (40–200). 0/omitted → 100.
      */
     "racerMarkerOpacityPct"?: number;
     "racerMarkerSizePct"?: number;

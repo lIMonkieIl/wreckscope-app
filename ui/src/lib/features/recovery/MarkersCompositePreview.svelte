@@ -2,7 +2,8 @@
 	import {
 		PLACE_MARKER_COLOURS,
 		getMarkerEntry,
-		markerPreviewInnerHtml,
+		markerIsTintable,
+		markerPreviewMarkup,
 		markerViewBox,
 		medicCrossPath,
 		medicCrossStrokeWidth,
@@ -48,10 +49,14 @@
 	);
 
 	const racerStyle = $derived(
-		normalizeMarkerStyle(liveSettings.racerMarkerStyle, defaults.racerMarkerStyle || 'b', 'racer'),
+		normalizeMarkerStyle(liveSettings.racerMarkerStyle, defaults.racerMarkerStyle || 'sedan', 'racer'),
 	);
 	const medicStyle = $derived(
-		normalizeMarkerStyle(liveSettings.medicMarkerStyle, defaults.medicMarkerStyle || 'a', 'medic'),
+		normalizeMarkerStyle(
+			liveSettings.medicMarkerStyle,
+			defaults.medicMarkerStyle || 'wrecker',
+			'medic',
+		),
 	);
 	const racerEntry = $derived(getMarkerEntry('racer', racerStyle));
 	const medicEntry = $derived(getMarkerEntry('medic', medicStyle));
@@ -105,19 +110,24 @@
 		{#each slots as slot (slot.kind + '-' + slot.place)}
 			{@const entry = slot.kind === 'medic' ? medicEntry : racerEntry}
 			{#if entry}
-				<g
-					transform="translate({slot.x} {roadY}) rotate({faceDeg}) scale(0.72)"
-					class="markers-composite-mark marker-body-outline"
-				>
+				{@const paint = markerIsTintable(entry) ? slot.fill : '#ffffff'}
+				<g transform="translate({slot.x} {roadY}) rotate({faceDeg}) scale(0.72)">
 					<svg
 						x="-14"
 						y="-14"
 						width="28"
 						height="28"
-						viewBox={markerViewBox(entry.svg)}
+						viewBox={markerViewBox(entry)}
 						overflow="visible"
 					>
-						<g class="marker-body">{@html markerPreviewInnerHtml(entry.svg, slot.fill)}</g>
+						<g class="marker-body"
+							>{@html markerPreviewMarkup(entry, paint, {
+								outline: true,
+								stroke: '#163a50',
+								strokeWidth: 1.6,
+								uid: `${slot.kind}-${slot.place}`,
+							})}</g
+						>
 						{#if slot.kind === 'racer' && showNumber}
 							<text
 								x="0"
@@ -155,15 +165,4 @@
 	</svg>
 </div>
 
-<style>
-	.markers-composite-mark.marker-body-outline .marker-body :global(path),
-	.markers-composite-mark.marker-body-outline .marker-body :global(circle),
-	.markers-composite-mark.marker-body-outline .marker-body :global(rect),
-	.markers-composite-mark.marker-body-outline .marker-body :global(polygon),
-	.markers-composite-mark.marker-body-outline .marker-body :global(ellipse) {
-		stroke: #163a50;
-		stroke-width: 1.6;
-		stroke-linejoin: round;
-		paint-order: stroke fill;
-	}
-</style>
+<!-- Outline baked into markerPreviewMarkup (silhouette filter). -->

@@ -17,6 +17,9 @@ build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
 # wails3 generate icons always writes a Mac .icns beside the Windows .ico
 build/darwin/
 
+# Local CC0 pack downloads / adapt scratch (not for commit)
+_staging/
+
 # --- Do NOT ignore (clones / packaging need these tracked) ---
 # ui/bindings/     — committed Wails TS bindings (README); regenerate after Go API changes
 # go.mod / go.sum  — module identity

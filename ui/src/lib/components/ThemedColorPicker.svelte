@@ -3,6 +3,7 @@
 	 * Skeleton-themed colour picker (extras-style):
 	 * Theme tab = current theme *-500 swatches + opacity; Custom = Area + Hue + Alpha + hex8.
 	 */
+	import { untrack } from 'svelte';
 	import { Popover, Portal } from '@skeletonlabs/skeleton-svelte';
 	import { overlayPopoverMotion } from '#lib/components/overlayMotion';
 
@@ -11,15 +12,23 @@
 		label = 'Colour',
 		disabled = false,
 		onChange,
+		/**
+		 * When false (parent closed), keep this picker closed via derived `open`.
+		 * Do not write open inside $effect — Zag bindable uses flushSync and trips
+		 * Svelte's null-batch schedule crash.
+		 */
+		parentOpen = true,
 	}: {
 		value?: string;
 		label?: string;
 		disabled?: boolean;
 		onChange?: (hex: string) => void;
+		parentOpen?: boolean;
 	} = $props();
 
 	let open = $state(false);
 	let tab = $state<'theme' | 'custom'>('custom');
+	const menuOpen = $derived(open && parentOpen);
 
 	type ThemeSwatch = { name: string; hex: string; r: number; g: number; b: number };
 
@@ -112,8 +121,11 @@
 	let themeSwatches = $state<ThemeSwatch[]>([]);
 
 	$effect(() => {
-		if (!open) return;
-		themeSwatches = readThemeSwatches();
+		if (!menuOpen) return;
+		// untrack writes — avoid self-invalidation + Zag flushSync null-batch crash
+		untrack(() => {
+			themeSwatches = readThemeSwatches();
+		});
 	});
 
 	function rgbToHsv(r: number, g: number, b: number): [number, number, number] {
@@ -183,8 +195,8 @@
 		const incoming = (value || '').trim();
 		if (!incoming) return;
 		const key = incoming.toLowerCase();
-		if (key === syncedFrom) return;
-		syncFromValue(incoming);
+		if (key === untrack(() => syncedFrom)) return;
+		untrack(() => syncFromValue(incoming));
 	});
 
 	function commit(r: number, g: number, b: number, a: number) {
@@ -252,9 +264,13 @@
 </script>
 
 <Popover
-	open={open}
+	open={menuOpen}
 	onOpenChange={({ open: next }) => {
 		if (disabled) return;
+		if (!parentOpen) {
+			open = false;
+			return;
+		}
 		open = next;
 	}}
 	positioning={{ placement: 'bottom-end', gutter: 8 }}

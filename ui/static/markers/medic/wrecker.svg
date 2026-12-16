@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-14 -14 28 28" data-cross="roof" data-place-dy="1">
+  <!--
+    Top-down wrecker — traced from Monkie's ref (medic-wrecker-user-ref.png).
+    Rounded cab, white windshield band, white mirror pods, wheel-well cutouts,
+    center boom with T-base and clear U-hook, rear corner marks, outer white lip.
+    Tintable body via currentColor; white details kept by tintFillOnly.
+  -->
+  <!-- Main hull (rounded blunt nose, slight rear flare) -->
+  <path fill="currentColor" stroke="#fff" stroke-width="0.55" stroke-linejoin="round"
+    d="M-1.35 -14.15
+       C-3.55 -14.15 -4.55 -13.55 -4.7 -12.35
+       L-4.8 -8.5
+       L-4.8 -1.1
+       L-4.4 5.1
+       L-4.9 7.3
+       L-4.9 12.45
+       H4.9
+       L4.9 7.3
+       L4.4 5.1
+       L4.8 -1.1
+       L4.8 -8.5
+       L4.7 -12.35
+       C4.55 -13.55 3.55 -14.15 1.35 -14.15
+       Z"/>
+  <!-- White mirror pods -->
+  <path fill="#fff"
+    d="M-5.6 -7.55 H-4.65 V-6.5 H-5.6
+       Q-5.75 -6.5 -5.75 -7.0 V-7.3 Q-5.75 -7.55 -5.6 -7.55 Z"/>
+  <path fill="#fff"
+    d="M4.65 -7.55 H5.6 Q5.75 -7.55 5.75 -7.3 V-7.0
+       Q5.75 -6.5 5.6 -6.5 H4.65 Z"/>
+  <!-- Roof beacon -->
+  <circle fill="#fff" cx="0" cy="-11.55" r="1.12"/>
+  <!-- Curved windshield band -->
+  <path fill="#fff"
+    d="M-2.45 -9.05
+       Q-3.8 -8.95 -3.85 -8.05
+       L-3.6 -7.05
+       Q-3.45 -6.85 -2.6 -6.85
+       H2.6
+       Q3.45 -6.85 3.6 -7.05
+       L3.85 -8.05
+       Q3.8 -8.95 2.45 -9.05
+       Z"/>
+  <!-- Front wheel-well cutouts (elongated, as in ref) -->
+  <rect fill="#fff" x="-3.95" y="-5.9" width="0.65" height="3.7" rx="0.14"/>
+  <rect fill="#fff" x="3.3" y="-5.9" width="0.65" height="3.7" rx="0.14"/>
+  <!-- Rear wheel-well cutouts -->
+  <rect fill="#fff" x="-4.3" y="6.1" width="0.58" height="3.05" rx="0.14"/>
+  <rect fill="#fff" x="3.72" y="6.1" width="0.58" height="3.05" rx="0.14"/>
+  <!-- Boom deck well -->
+  <rect fill="#fff" x="-3.15" y="-1.15" width="6.3" height="2.15" rx="0.12"/>
+  <!-- Boom: wide T-base + tapering arm + open U-hook -->
+  <path fill="currentColor" fill-rule="evenodd"
+    d="M-0.85 -0.9 H0.85 V1.15 H1.45 V2.85 H0.85 L0.58 12.4 H0.85 V13.45
+       Q0.85 14.2 0 14.2 Q-0.85 14.2 -0.85 13.45 V12.4 H-0.58 L-0.85 2.85 H-1.45 V1.15 H-0.85 Z
+       M-0.38 12.6 L-0.38 13.35 Q-0.38 13.7 0 13.7 Q0.38 13.7 0.38 13.35 L0.38 12.6 Z"/>
+  <path fill="none" stroke="#fff" stroke-width="0.5" stroke-linejoin="round"
+    d="M-0.85 -0.9 H0.85 V1.15 H1.45 V2.85 H0.85 L0.58 12.4 H0.85 V13.45
+       Q0.85 14.2 0 14.2 Q-0.85 14.2 -0.85 13.45 V12.4 H-0.58 L-0.85 2.85 H-1.45 V1.15 H-0.85 Z"/>
+  <!-- Rear corner marks -->
+  <rect fill="#fff" x="-4.15" y="11.0" width="0.48" height="1.9" rx="0.08"/>
+  <rect fill="#fff" x="3.67" y="11.0" width="0.48" height="1.9" rx="0.08"/>
+</svg>

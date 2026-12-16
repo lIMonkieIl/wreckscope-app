@@ -21,6 +21,8 @@
 		step,
 		/** Skeleton origin — use "center" for signed offsets. */
 		origin = 'start',
+		/** When false, keep nested FieldHelp popover closed (parent overlay shutting down). */
+		parentOpen = true,
 	}: {
 		label: string;
 		help: string;
@@ -35,6 +37,7 @@
 		nested?: boolean;
 		step?: number;
 		origin?: 'start' | 'center' | 'end';
+		parentOpen?: boolean;
 	} = $props();
 
 	const id = $props.id();
@@ -88,7 +91,7 @@
 			</button>
 		{/if}
 		<span data-setting-help class="relative z-10 inline-flex shrink-0">
-			<FieldHelp {label} text={help} />
+			<FieldHelp {label} text={help} {parentOpen} />
 		</span>
 		<SettingMaturityBadge {maturity} variant="dot" />
 		<span

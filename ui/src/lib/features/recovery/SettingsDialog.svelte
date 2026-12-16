@@ -777,12 +777,14 @@
 												{liveSettings}
 												{defaults}
 												{onPatchSettings}
+												settingsOpen={open}
 											/>
 											<MarkerOptionsPopover
 												kind="medic"
 												{liveSettings}
 												{defaults}
 												{onPatchSettings}
+												settingsOpen={open}
 											/>
 										</div>
 										<MarkersCompositePreview {liveSettings} {defaults} />

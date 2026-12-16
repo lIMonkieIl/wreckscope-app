@@ -72,6 +72,41 @@ func TestDefaultTrailAndTrackColour(t *testing.T) {
 	}
 }
 
+func TestMarkerSizeRangesPersist(t *testing.T) {
+	t.Parallel()
+	in := Default()
+	in.RacerMarkerSizePct = 25
+	in.MedicMarkerSizePct = 300
+	in.RacerOverlaySizePct = 40
+	in.MedicOverlaySizePct = 200
+	got := Normalize(in, Default())
+	if got.RacerMarkerSizePct != 25 || got.MedicMarkerSizePct != 300 {
+		t.Fatalf("body size = %d/%d, want 25/300", got.RacerMarkerSizePct, got.MedicMarkerSizePct)
+	}
+	if got.RacerOverlaySizePct != 40 || got.MedicOverlaySizePct != 200 {
+		t.Fatalf("overlay size = %d/%d, want 40/200", got.RacerOverlaySizePct, got.MedicOverlaySizePct)
+	}
+	// Out of range snaps to brand default (100), not the old 50–160 window.
+	bad := Default()
+	bad.RacerMarkerSizePct = 20
+	bad.MedicMarkerSizePct = 320
+	bad.RacerOverlaySizePct = 30
+	bad.MedicOverlaySizePct = 250
+	clamped := Normalize(bad, Default())
+	if clamped.RacerMarkerSizePct != 229 || clamped.MedicMarkerSizePct != 226 {
+		t.Fatalf("out-of-range body = %d/%d, want brand 229/226", clamped.RacerMarkerSizePct, clamped.MedicMarkerSizePct)
+	}
+	if clamped.RacerOverlaySizePct != 100 || clamped.MedicOverlaySizePct != 100 {
+		t.Fatalf("out-of-range overlay = %d/%d, want 100/100", clamped.RacerOverlaySizePct, clamped.MedicOverlaySizePct)
+	}
+	if d := Default(); d.RacerMarkerStyle != "sedan" || d.MedicMarkerStyle != "wrecker" {
+		t.Fatalf("marker style defaults = %q/%q, want sedan/wrecker", d.RacerMarkerStyle, d.MedicMarkerStyle)
+	}
+	if d := Default(); !d.MedicOverlayHideOutline || !d.MedicOverlayHide {
+		t.Fatalf("medic overlay hide defaults = outline=%v hide=%v, want true/true", d.MedicOverlayHideOutline, d.MedicOverlayHide)
+	}
+}
+
 func TestMedicColourRoundTrip(t *testing.T) {
 	t.Parallel()
 	const want = "#ff6644ff"
@@ -95,7 +130,7 @@ func TestMedicColourRoundTrip(t *testing.T) {
 	}
 	// Legacy JSON without medicColour fills brand default.
 	legacy := Normalize(Settings{}, Default())
-	if legacy.MedicColour != "#4fd1c5" {
+	if legacy.MedicColour != "#55c3feff" {
 		t.Fatalf("legacy MedicColour = %q, want brand default", legacy.MedicColour)
 	}
 }

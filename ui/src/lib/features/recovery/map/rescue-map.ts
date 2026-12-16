@@ -22,9 +22,11 @@ import {
 	type TelemetrySnapshot,
 } from '../telemetry';
 import {
+	MARKER_BODY_SIZE,
+	MARKER_OVERLAY_SIZE,
 	MEDIC_MARKER_COLOUR,
 	PLACE_MARKER_COLOURS,
-	appendTintedMarkerBody,
+	appendMarkerBody,
 	getMarkerEntry,
 	medicCrossPath,
 	medicCrossStrokeWidth,
@@ -1137,20 +1139,34 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 				selfMedic = local && isMedic,
 				otherMedic = !local && isMedic,
 				special = local || otherMedic || selfMedic;
-			const racerStyle = normalizeMarkerStyle(latest?.settings.racerMarkerStyle, 'b', 'racer');
-			const medicStyle = normalizeMarkerStyle(latest?.settings.medicMarkerStyle, 'a', 'medic');
+			const racerStyle = normalizeMarkerStyle(latest?.settings.racerMarkerStyle, 'sedan', 'racer');
+			const medicStyle = normalizeMarkerStyle(
+				latest?.settings.medicMarkerStyle,
+				'wrecker',
+				'medic',
+			);
 			const racerSize =
-				normalizeMarkerSizePct(latest?.settings.racerMarkerSizePct, 100) / 100;
+				normalizeMarkerSizePct(latest?.settings.racerMarkerSizePct, 229, MARKER_BODY_SIZE) /
+				100;
 			const medicSize =
-				normalizeMarkerSizePct(latest?.settings.medicMarkerSizePct, 100) / 100;
+				normalizeMarkerSizePct(latest?.settings.medicMarkerSizePct, 226, MARKER_BODY_SIZE) /
+				100;
 			const racerOpPct =
 				normalizeMarkerOpacityPct(latest?.settings.racerMarkerOpacityPct, 100) / 100;
 			const medicOpPct =
 				normalizeMarkerOpacityPct(latest?.settings.medicMarkerOpacityPct, 100) / 100;
 			const racerOverlaySize =
-				normalizeMarkerSizePct(latest?.settings.racerOverlaySizePct, 100) / 100;
+				normalizeMarkerSizePct(
+					latest?.settings.racerOverlaySizePct,
+					100,
+					MARKER_OVERLAY_SIZE,
+				) / 100;
 			const medicOverlaySize =
-				normalizeMarkerSizePct(latest?.settings.medicOverlaySizePct, 100) / 100;
+				normalizeMarkerSizePct(
+					latest?.settings.medicOverlaySizePct,
+					100,
+					MARKER_OVERLAY_SIZE,
+				) / 100;
 			const racerOverlayE = normalizeMarkerOverlayOffset(latest?.settings.racerOverlayOffsetE, 0);
 			const racerOverlayN = normalizeMarkerOverlayOffset(latest?.settings.racerOverlayOffsetN, 0);
 			const medicOverlayE = normalizeMarkerOverlayOffset(latest?.settings.medicOverlayOffsetE, 0);
@@ -1249,9 +1265,9 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 					'pointer-events': 'none',
 					opacity,
 				});
-				const medicSvg = getMarkerEntry('medic', medicStyle)?.svg;
-				if (medicSvg) {
-					appendTintedMarkerBody(g, medicSvg, {
+				const medicEntry = getMarkerEntry('medic', medicStyle);
+				if (medicEntry) {
+					appendMarkerBody(g, medicEntry, {
 						fill: color,
 						stroke: '#fff',
 						strokeWidth: 1.6,
@@ -1300,9 +1316,9 @@ export function mountRescueMap(root: HTMLElement, onUnfollow: () => void) {
 					transform: markXF,
 					opacity,
 				});
-				const racerSvg = getMarkerEntry('racer', racerStyle)?.svg;
-				if (racerSvg) {
-					appendTintedMarkerBody(marker, racerSvg, {
+				const racerEntry = getMarkerEntry('racer', racerStyle);
+				if (racerEntry) {
+					appendMarkerBody(marker, racerEntry, {
 						fill: color,
 						stroke: '#fff',
 						strokeWidth:

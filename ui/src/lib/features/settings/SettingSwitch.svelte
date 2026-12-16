@@ -15,6 +15,8 @@
     showReset = false,
     /** Nested card row: quieter label, tighter padding. */
     nested = false,
+    /** When false, keep nested FieldHelp closed (parent overlay shutting down). */
+    parentOpen = true,
   }: {
     label: string;
     /** Tip text; omit to hide FieldHelp (compact surfaces / nested popovers). */
@@ -27,6 +29,7 @@
     onReset?: () => void;
     showReset?: boolean;
     nested?: boolean;
+    parentOpen?: boolean;
   } = $props();
   const id = $props.id();
   const helpId = id + "-help";
@@ -67,7 +70,7 @@
     {/if}
     {#if description}
       <span data-setting-help class="relative z-10 inline-flex shrink-0">
-        <FieldHelp {label} text={description} />
+        <FieldHelp {label} text={description} {parentOpen} />
       </span>
     {/if}
     <SettingMaturityBadge {maturity} variant="dot" />

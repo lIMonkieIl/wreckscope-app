@@ -3,8 +3,10 @@
 	import ControlIcon from '#lib/components/ControlIcon.svelte';
 	import { overlayPopoverMotion } from '#lib/components/overlayMotion';
 	import {
+		MARKER_BODY_SIZE,
+		MARKER_OVERLAY_SIZE,
 		listMarkerOptions,
-		markerPreviewInnerHtml,
+		markerPreviewMarkup,
 		markerViewBox,
 		medicCrossPath,
 		medicCrossStrokeWidth,
@@ -20,7 +22,7 @@
 
 	let {
 		kind,
-		value = 'b',
+		value = 'sedan',
 		label,
 		onChange,
 		onReset,
@@ -39,6 +41,12 @@
 		showBodyOutline = true,
 		showOutline = true,
 		showGlyph = true,
+		/**
+		 * When false (parent popover/dialog closed), keep this picker closed via
+		 * derived `open` — never write open inside $effect (Zag flushSync + Svelte
+		 * null-batch schedule crash).
+		 */
+		parentOpen = true,
 	}: {
 		kind: 'racer' | 'medic';
 		value?: string;
@@ -57,23 +65,30 @@
 		showBodyOutline?: boolean;
 		showOutline?: boolean;
 		showGlyph?: boolean;
+		parentOpen?: boolean;
 	} = $props();
 
 	const options = $derived(listMarkerOptions(kind));
-	const selected = $derived(normalizeMarkerStyle(value, kind === 'medic' ? 'a' : 'b', kind));
+	const selected = $derived(
+		normalizeMarkerStyle(value, kind === 'medic' ? 'wrecker' : 'sedan', kind),
+	);
 	const selectedOpt = $derived(options.find((o) => o.id === selected) || options[0]);
 
-	const iconScale = $derived(normalizeMarkerSizePct(iconSizePct, 100) / 100);
+	const iconScale = $derived(normalizeMarkerSizePct(iconSizePct, 100, MARKER_BODY_SIZE) / 100);
 	const markOpacity = $derived(normalizeMarkerOpacityPct(opacityPct, 100) / 100);
-	const overlayScale = $derived(normalizeMarkerSizePct(overlaySizePct, 100) / 100);
+	const overlayScale = $derived(
+		normalizeMarkerSizePct(overlaySizePct, 100, MARKER_OVERLAY_SIZE) / 100,
+	);
 	const nudgeE = $derived(normalizeMarkerOverlayOffset(offsetE, 0));
 	const nudgeN = $derived(normalizeMarkerOverlayOffset(offsetN, 0));
-	/** Racer = Field/pack; Medic = Medic colour — never share a tint. */
+	/** Racer = Field/pack; Medic = Medic colour — never share a tint. Ignored for png-fixed. */
 	const previewFill = $derived(
 		kind === 'medic' ? medicPreviewColour(medicColour) : racerPreviewColour(fieldColour),
 	);
 
 	let pickerOpen = $state(false);
+	/** Prop-driven close — no $effect write (avoids Zag sync flush during effect run). */
+	const menuOpen = $derived(pickerOpen && parentOpen);
 
 	function pick(id: MarkerStyleId) {
 		if (id !== selected) onChange?.(id);
@@ -81,34 +96,60 @@
 	}
 </script>
 
-{#snippet markerPreview(opt: (typeof options)[number], sizeClass: string)}
+<!--
+  Size/opacity/overlay apply only to the active (selected) style preview.
+  Other catalogue rows stay at a neutral baseline so browsing shapes isn't
+  rewritten by the shared slider draft.
+-->
+{#snippet markerPreview(
+	opt: (typeof options)[number],
+	sizeClass: string,
+	uid: string,
+	applyLive = false,
+)}
+	{@const scale = applyLive ? iconScale : 1}
+	{@const opacity = applyLive ? markOpacity : 1}
+	{@const oScale = applyLive ? overlayScale : 1}
+	{@const dx = applyLive ? nudgeE : 0}
+	{@const dy = applyLive ? nudgeN : 0}
 	<svg
 		class="marker-preview {sizeClass} overflow-visible"
-		class:marker-body-outline={showBodyOutline}
 		data-marker-kind={kind}
-		viewBox={markerViewBox(opt.svg)}
+		data-marker-lane={opt.lane}
+		viewBox={markerViewBox(opt)}
 		aria-hidden="true"
-		style="opacity: {markOpacity}"
+		style="opacity: {opacity}"
 	>
-		<g transform="scale({iconScale})">
-			<g class="marker-body">{@html markerPreviewInnerHtml(opt.svg, previewFill)}</g>
+		<g transform="scale({scale})">
+			<g class="marker-body"
+				>{@html markerPreviewMarkup(opt, previewFill, {
+					outline: applyLive ? showBodyOutline : true,
+					stroke: '#f4f7f8',
+					strokeWidth: 1.4,
+					uid,
+				})}</g
+			>
 			{#if showGlyph && kind === 'racer'}
 				<text
-					x={nudgeE}
-					y={racerPlaceDy(opt.id) - nudgeN}
+					x={dx}
+					y={racerPlaceDy(opt.id) - dy}
 					text-anchor="middle"
 					dominant-baseline="middle"
 					fill="var(--color-surface-50)"
-					font-size={8 * overlayScale}
+					font-size={8 * oScale}
 					font-weight="bold"
 					font-family="Segoe UI,Arial"
-					paint-order={showOutline ? 'stroke' : undefined}
-					stroke={showOutline ? '#163a50' : undefined}
-					stroke-width={showOutline ? 2.2 * overlayScale : undefined}
+					paint-order={applyLive ? (showOutline ? 'stroke' : undefined) : 'stroke'}
+					stroke={applyLive ? (showOutline ? '#163a50' : undefined) : '#163a50'}
+					stroke-width={applyLive
+						? showOutline
+							? 2.2 * oScale
+							: undefined
+						: 2.2}
 				>7</text>
 			{:else if showGlyph && kind === 'medic' && medicCrossPath(opt.id)}
-				<g transform="translate({nudgeE} {-nudgeN}) scale({overlayScale})">
-					{#if showOutline}
+				<g transform="translate({dx} {-dy}) scale({oScale})">
+					{#if !applyLive || showOutline}
 						<path
 							class="marker-cross"
 							d={medicCrossPath(opt.id) || ''}
@@ -133,7 +174,7 @@
 {/snippet}
 
 {#if compact && selectedOpt}
-	{@render markerPreview(selectedOpt, 'size-8')}
+	{@render markerPreview(selectedOpt, 'size-8', `${kind}-compact-${selectedOpt.id}`, true)}
 {:else if selectedOpt}
 	<div class="space-y-1.5">
 		<div class="flex min-w-0 items-center gap-1.5 px-0.5">
@@ -151,8 +192,13 @@
 			{/if}
 		</div>
 		<Popover
-			open={pickerOpen}
+			open={menuOpen}
 			onOpenChange={(d) => {
+				// Ignore close echoes while parent is shutting down.
+				if (!parentOpen) {
+					pickerOpen = false;
+					return;
+				}
 				pickerOpen = d.open;
 			}}
 			positioning={{
@@ -172,7 +218,7 @@
 				aria-label="{label}: {selectedOpt.label}"
 				aria-haspopup="listbox"
 			>
-				{@render markerPreview(selectedOpt, 'size-8')}
+				{@render markerPreview(selectedOpt, 'size-8', `${kind}-sel-${selectedOpt.id}`, true)}
 				<span class="min-w-0 flex-1 truncate text-sm font-medium">{selectedOpt.label}</span>
 				<svg
 					class="size-4 shrink-0 opacity-70"
@@ -205,7 +251,12 @@
 										: ''}"
 									onclick={() => pick(opt.id)}
 								>
-									{@render markerPreview(opt, 'size-7')}
+									{@render markerPreview(
+										opt,
+										'size-7',
+										`${kind}-opt-${opt.id}`,
+										opt.id === selected,
+									)}
 									<span class="min-w-0 flex-1 truncate font-medium">{opt.label}</span>
 								</button>
 							{/each}
@@ -217,22 +268,4 @@
 	</div>
 {/if}
 
-<style>
-	.marker-preview.marker-body-outline .marker-body :global(path),
-	.marker-preview.marker-body-outline .marker-body :global(circle),
-	.marker-preview.marker-body-outline .marker-body :global(rect),
-	.marker-preview.marker-body-outline .marker-body :global(polygon),
-	.marker-preview.marker-body-outline .marker-body :global(ellipse) {
-		stroke: var(--color-surface-50);
-		stroke-width: 1.4;
-		stroke-linejoin: round;
-	}
-	.marker-preview:not(.marker-body-outline) .marker-body :global(path),
-	.marker-preview:not(.marker-body-outline) .marker-body :global(circle),
-	.marker-preview:not(.marker-body-outline) .marker-body :global(rect),
-	.marker-preview:not(.marker-body-outline) .marker-body :global(polygon),
-	.marker-preview:not(.marker-body-outline) .marker-body :global(ellipse) {
-		stroke: none;
-		stroke-width: 0;
-	}
-</style>
+<!-- Outline is baked into markerPreviewMarkup (silhouette filter); no CSS shape strokes. -->

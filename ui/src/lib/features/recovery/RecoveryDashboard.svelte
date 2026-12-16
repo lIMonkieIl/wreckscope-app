@@ -83,18 +83,18 @@
 		trailLengthM: 500,
 		trackColour: '#9aa8b0e0',
 		fieldColour: '#45d4ac',
-		medicColour: '#4fd1c5',
+		medicColour: '#55c3feff',
 		urgentColour: '#f85e63',
 		warningColour: '#ffc66e',
 		sectorColour: '#9ca6adb3',
 		finishColour: '#ff6268e6',
 		startColour: '#5ec8ffe6',
-		racerMarkerStyle: 'b',
-		medicMarkerStyle: 'a',
+		racerMarkerStyle: 'sedan',
+		medicMarkerStyle: 'wrecker',
 		racerMarkerOpacityPct: 100,
-		racerMarkerSizePct: 100,
+		racerMarkerSizePct: 229,
 		medicMarkerOpacityPct: 100,
-		medicMarkerSizePct: 100,
+		medicMarkerSizePct: 226,
 		racerMarkerHideOutline: false,
 		medicMarkerHideOutline: false,
 		racerOverlaySizePct: 100,
@@ -105,8 +105,8 @@
 		medicOverlaySizePct: 100,
 		medicOverlayOffsetE: 0,
 		medicOverlayOffsetN: 0,
-		medicOverlayHideOutline: false,
-		medicOverlayHide: false,
+		medicOverlayHideOutline: true,
+		medicOverlayHide: true,
 		theme: 'wreckscope',
 		mode: 'system',
 		view: 'recovery',
@@ -158,6 +158,7 @@
 			racerMarkerSizePct: normalizeMarkerSizePct(
 				settings.racerMarkerSizePct,
 				defaults.racerMarkerSizePct,
+				MARKER_BODY_SIZE,
 			),
 			medicMarkerOpacityPct: normalizeMarkerOpacityPct(
 				settings.medicMarkerOpacityPct,
@@ -166,14 +167,17 @@
 			medicMarkerSizePct: normalizeMarkerSizePct(
 				settings.medicMarkerSizePct,
 				defaults.medicMarkerSizePct,
+				MARKER_BODY_SIZE,
 			),
 			racerOverlaySizePct: normalizeMarkerSizePct(
 				settings.racerOverlaySizePct,
 				defaults.racerOverlaySizePct,
+				MARKER_OVERLAY_SIZE,
 			),
 			medicOverlaySizePct: normalizeMarkerSizePct(
 				settings.medicOverlaySizePct,
 				defaults.medicOverlaySizePct,
+				MARKER_OVERLAY_SIZE,
 			),
 			racerOverlayOffsetE: normalizeMarkerOverlayOffset(
 				settings.racerOverlayOffsetE,
@@ -228,11 +232,18 @@
 		return 100;
 	}
 
-	function normalizeMarkerSizePct(value: number | undefined, fallback = 100) {
+	const MARKER_BODY_SIZE = { min: 25, max: 300 };
+	const MARKER_OVERLAY_SIZE = { min: 40, max: 200 };
+
+	function normalizeMarkerSizePct(
+		value: number | undefined,
+		fallback = 100,
+		bounds: { min: number; max: number } = MARKER_BODY_SIZE,
+	) {
 		const n = Math.round(Number(value));
-		if (Number.isFinite(n) && n >= 50 && n <= 160) return n;
+		if (Number.isFinite(n) && n >= bounds.min && n <= bounds.max) return n;
 		const f = Math.round(Number(fallback));
-		if (Number.isFinite(f) && f >= 50 && f <= 160) return f;
+		if (Number.isFinite(f) && f >= bounds.min && f <= bounds.max) return f;
 		return 100;
 	}
 
@@ -271,16 +282,16 @@
 				(b.medicMarkerStyle || defaults.medicMarkerStyle) &&
 			normalizeMarkerOpacityPct(a.racerMarkerOpacityPct) ===
 				normalizeMarkerOpacityPct(b.racerMarkerOpacityPct) &&
-			normalizeMarkerSizePct(a.racerMarkerSizePct) ===
-				normalizeMarkerSizePct(b.racerMarkerSizePct) &&
+			normalizeMarkerSizePct(a.racerMarkerSizePct, 100, MARKER_BODY_SIZE) ===
+				normalizeMarkerSizePct(b.racerMarkerSizePct, 100, MARKER_BODY_SIZE) &&
 			normalizeMarkerOpacityPct(a.medicMarkerOpacityPct) ===
 				normalizeMarkerOpacityPct(b.medicMarkerOpacityPct) &&
-			normalizeMarkerSizePct(a.medicMarkerSizePct) ===
-				normalizeMarkerSizePct(b.medicMarkerSizePct) &&
-			normalizeMarkerSizePct(a.racerOverlaySizePct) ===
-				normalizeMarkerSizePct(b.racerOverlaySizePct) &&
-			normalizeMarkerSizePct(a.medicOverlaySizePct) ===
-				normalizeMarkerSizePct(b.medicOverlaySizePct) &&
+			normalizeMarkerSizePct(a.medicMarkerSizePct, 100, MARKER_BODY_SIZE) ===
+				normalizeMarkerSizePct(b.medicMarkerSizePct, 100, MARKER_BODY_SIZE) &&
+			normalizeMarkerSizePct(a.racerOverlaySizePct, 100, MARKER_OVERLAY_SIZE) ===
+				normalizeMarkerSizePct(b.racerOverlaySizePct, 100, MARKER_OVERLAY_SIZE) &&
+			normalizeMarkerSizePct(a.medicOverlaySizePct, 100, MARKER_OVERLAY_SIZE) ===
+				normalizeMarkerSizePct(b.medicOverlaySizePct, 100, MARKER_OVERLAY_SIZE) &&
 			normalizeMarkerOverlayOffset(a.racerOverlayOffsetE) ===
 				normalizeMarkerOverlayOffset(b.racerOverlayOffsetE) &&
 			normalizeMarkerOverlayOffset(a.racerOverlayOffsetN) ===
@@ -1033,16 +1044,16 @@
 				defaults.medicMarkerStyle ||
 			normalizeMarkerOpacityPct(liveSettings.racerMarkerOpacityPct) !==
 				normalizeMarkerOpacityPct(defaults.racerMarkerOpacityPct) ||
-			normalizeMarkerSizePct(liveSettings.racerMarkerSizePct) !==
-				normalizeMarkerSizePct(defaults.racerMarkerSizePct) ||
+			normalizeMarkerSizePct(liveSettings.racerMarkerSizePct, 100, MARKER_BODY_SIZE) !==
+				normalizeMarkerSizePct(defaults.racerMarkerSizePct, 100, MARKER_BODY_SIZE) ||
 			normalizeMarkerOpacityPct(liveSettings.medicMarkerOpacityPct) !==
 				normalizeMarkerOpacityPct(defaults.medicMarkerOpacityPct) ||
-			normalizeMarkerSizePct(liveSettings.medicMarkerSizePct) !==
-				normalizeMarkerSizePct(defaults.medicMarkerSizePct) ||
-			normalizeMarkerSizePct(liveSettings.racerOverlaySizePct) !==
-				normalizeMarkerSizePct(defaults.racerOverlaySizePct) ||
-			normalizeMarkerSizePct(liveSettings.medicOverlaySizePct) !==
-				normalizeMarkerSizePct(defaults.medicOverlaySizePct) ||
+			normalizeMarkerSizePct(liveSettings.medicMarkerSizePct, 100, MARKER_BODY_SIZE) !==
+				normalizeMarkerSizePct(defaults.medicMarkerSizePct, 100, MARKER_BODY_SIZE) ||
+			normalizeMarkerSizePct(liveSettings.racerOverlaySizePct, 100, MARKER_OVERLAY_SIZE) !==
+				normalizeMarkerSizePct(defaults.racerOverlaySizePct, 100, MARKER_OVERLAY_SIZE) ||
+			normalizeMarkerSizePct(liveSettings.medicOverlaySizePct, 100, MARKER_OVERLAY_SIZE) !==
+				normalizeMarkerSizePct(defaults.medicOverlaySizePct, 100, MARKER_OVERLAY_SIZE) ||
 			normalizeMarkerOverlayOffset(liveSettings.racerOverlayOffsetE) !==
 				normalizeMarkerOverlayOffset(defaults.racerOverlayOffsetE) ||
 			normalizeMarkerOverlayOffset(liveSettings.racerOverlayOffsetN) !==
