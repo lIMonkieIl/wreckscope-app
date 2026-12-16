@@ -70,7 +70,7 @@
         <FieldHelp {label} text={description} />
       </span>
     {/if}
-    <SettingMaturityBadge {maturity} />
+    <SettingMaturityBadge {maturity} variant="dot" />
     <label
       for={id}
       class="min-h-10 min-w-0 flex-1 {disabled ? 'cursor-not-allowed' : 'cursor-pointer'}"

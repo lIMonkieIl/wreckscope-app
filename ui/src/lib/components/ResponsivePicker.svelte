@@ -163,7 +163,7 @@
   <span
     class="mb-1 flex items-center gap-1.5 text-sm leading-none font-semibold">
     <span>{label}</span>
-    <SettingMaturityBadge {maturity} />
+    <SettingMaturityBadge {maturity} variant="dot" />
   </span>
   <div class="hidden sm:block" data-setting-control>
     <Popover

@@ -137,10 +137,13 @@
 	let drag: { id: number; y: number } | undefined;
 	let suppressClick = false;
 
-	/** New / Testing / Beta (never Dev). Config is no longer marked New. */
+	/** New / WIP / Beta (never Dev). Config is no longer marked New. */
 	const tryFeatureCount = $derived.by(() => {
-		let n = 1; // Draw track outline — Beta
-		n += 1; // Track outline colour — Beta
+		let n = 1; // Draw track — WIP
+		n += 1; // Track colour — New
+		n += 1; // Show trails — New
+		n += 1; // Colours section — New
+		n += 1; // Markers section — Beta
 		if (desktopBridge) n += 1; // Hide to tray — New
 		return n;
 	});
@@ -191,10 +194,10 @@
 	<Dialog.Trigger
 		class="btn-icon preset-ghost relative"
 		aria-label={tryFeatureCount > 0
-			? `Settings, ${tryFeatureCount} new, testing, or beta features`
+			? `Settings, ${tryFeatureCount} new, WIP, or beta features`
 			: 'Settings'}
 		title={tryFeatureCount > 0
-			? `Settings · ${tryFeatureCount} new / testing / beta`
+			? `Settings · ${tryFeatureCount} new / WIP / beta`
 			: 'Settings'}
 	>
 		<ControlIcon name="settings" />
@@ -562,7 +565,14 @@
 											class="settings-section-hit absolute inset-0 z-0"
 											aria-label="Expand or collapse Map"
 										></Accordion.ItemTrigger>
-										<span class="relative z-10 pointer-events-none text-sm font-semibold leading-none">Map</span>
+										<span
+											class="relative z-10 inline-flex items-center gap-1.5 text-sm font-semibold leading-none"
+										>
+											<span class="pointer-events-none">Map</span>
+											<span class="relative z-10 pointer-events-auto">
+												<SettingMaturityBadge maturity="wip" variant="tag" />
+											</span>
+										</span>
 										<Accordion.ItemIndicator
 											class="settings-section-chevron relative z-10 ms-auto inline-flex size-7 shrink-0 items-center justify-center pointer-events-none data-[state=open]:[&>svg]:rotate-180"
 											aria-hidden="true"
@@ -582,7 +592,7 @@
 										<div class="space-y-1">
 											<SettingSwitch
 												label="Draw track"
-												maturity="beta"
+												maturity="wip"
 												description="Show the learned asphalt on the map. Off clears it."
 												checked={!!liveSettings.drawTrackOutline}
 												onChange={(v) =>
@@ -606,7 +616,7 @@
 													<SettingSwitch
 														nested
 														label="Show learning outline"
-														maturity="beta"
+														maturity="wip"
 														description="Edge stroke and learn HUD on top of the asphalt fill."
 														checked={!liveSettings.hideLearningOutline}
 														onChange={(v) =>
@@ -634,7 +644,7 @@
 																	<ControlIcon name="reset" />
 																</button>
 															{/if}
-															<SettingMaturityBadge maturity="beta" />
+															<SettingMaturityBadge maturity="new" variant="dot" />
 														</div>
 														<ThemedColorPicker
 															label="Track colour"
@@ -648,7 +658,7 @@
 											{/if}
 											<SettingSwitch
 												label="Show trails"
-												maturity="beta"
+												maturity="new"
 												description="Car trail polylines on the map."
 												checked={!liveSettings.hideTrails}
 												onChange={(v) => onPatchSettings({ hideTrails: !v })}
@@ -661,7 +671,7 @@
 														<NumberSetting
 															nested
 															label="Opacity"
-															maturity="beta"
+															maturity="new"
 															unit="%"
 															min={5}
 															max={100}
@@ -686,7 +696,7 @@
 														<NumberSetting
 															nested
 															label="Length"
-															maturity="beta"
+															maturity="new"
 															unit="m"
 															min={200}
 															max={4000}
@@ -724,7 +734,14 @@
 											class="settings-section-hit absolute inset-0 z-0"
 											aria-label="Expand or collapse Markers"
 										></Accordion.ItemTrigger>
-										<span class="relative z-10 pointer-events-none text-sm font-semibold leading-none">Markers</span>
+										<span
+											class="relative z-10 inline-flex items-center gap-1.5 text-sm font-semibold leading-none"
+										>
+											<span class="pointer-events-none">Markers</span>
+											<span class="relative z-10 pointer-events-auto">
+												<SettingMaturityBadge maturity="beta" variant="tag" />
+											</span>
+										</span>
 										<Accordion.ItemIndicator
 											class="settings-section-chevron relative z-10 ms-auto inline-flex size-7 shrink-0 items-center justify-center pointer-events-none data-[state=open]:[&>svg]:rotate-180"
 											aria-hidden="true"
@@ -767,7 +784,14 @@
 											class="settings-section-hit absolute inset-0 z-0"
 											aria-label="Expand or collapse Colours"
 										></Accordion.ItemTrigger>
-										<span class="relative z-10 pointer-events-none text-sm font-semibold leading-none">Colours</span>
+										<span
+											class="relative z-10 inline-flex items-center gap-1.5 text-sm font-semibold leading-none"
+										>
+											<span class="pointer-events-none">Colours</span>
+											<span class="relative z-10 pointer-events-auto">
+												<SettingMaturityBadge maturity="new" variant="tag" />
+											</span>
+										</span>
 										<Accordion.ItemIndicator
 											class="settings-section-chevron relative z-10 ms-auto inline-flex size-7 shrink-0 items-center justify-center pointer-events-none data-[state=open]:[&>svg]:rotate-180"
 											aria-hidden="true"
@@ -819,7 +843,6 @@
 														<span data-setting-help class="relative z-10 inline-flex">
 															<FieldHelp {label} text={help} />
 														</span>
-														<SettingMaturityBadge maturity="beta" />
 													</div>
 													<ThemedColorPicker
 														{label}

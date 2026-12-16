@@ -2,7 +2,6 @@
 	import { Popover, Portal } from '@skeletonlabs/skeleton-svelte';
 	import ControlIcon from '#lib/components/ControlIcon.svelte';
 	import FieldHelp from '#lib/components/FieldHelp.svelte';
-	import SettingMaturityBadge from '#lib/components/SettingMaturityBadge.svelte';
 	import ThemedColorPicker from '#lib/components/ThemedColorPicker.svelte';
 	import { overlayPopoverMotion } from '#lib/components/overlayMotion';
 	import NumberSetting from '#lib/features/settings/NumberSetting.svelte';
@@ -160,7 +159,6 @@
 							<span data-setting-help class="relative z-10 inline-flex">
 								<FieldHelp label={colourLabel} text={colourHelp} />
 							</span>
-							<SettingMaturityBadge maturity="beta" />
 						</div>
 						<ThemedColorPicker
 							label={colourLabel}
@@ -225,7 +223,6 @@
 						<NumberSetting
 							nested
 							label="Opacity"
-							maturity="beta"
 							unit="%"
 							min={5}
 							max={100}
@@ -269,7 +266,6 @@
 						<NumberSetting
 							nested
 							label="Size"
-							maturity="beta"
 							unit="%"
 							min={50}
 							max={160}
@@ -307,7 +303,6 @@
 					<SettingSwitch
 						nested
 						label="Icon outline"
-						maturity="beta"
 						description="White stroke around the marker body."
 						checked={isRacer
 							? !liveSettings.racerMarkerHideOutline
@@ -333,7 +328,6 @@
 						<SettingSwitch
 							nested
 							label="Show number"
-							maturity="beta"
 							description="Place number on top of the marker."
 							checked={!liveSettings.racerOverlayHide}
 							onChange={(v) => onPatchSettings({ racerOverlayHide: !v })}
@@ -345,7 +339,6 @@
 								<NumberSetting
 									nested
 									label="Number size"
-									maturity="beta"
 									unit="%"
 									min={50}
 									max={160}
@@ -370,7 +363,6 @@
 									<NumberSetting
 										nested
 										label="Offset E/W"
-										maturity="beta"
 										unit=""
 										min={-20}
 										max={20}
@@ -386,7 +378,6 @@
 									<NumberSetting
 										nested
 										label="Offset N/S"
-										maturity="beta"
 										unit=""
 										min={-20}
 										max={20}
@@ -403,7 +394,6 @@
 								<SettingSwitch
 									nested
 									label="Number outline"
-									maturity="beta"
 									description="Dark stroke around the place number."
 									checked={!liveSettings.racerOverlayHideOutline}
 									onChange={(v) =>
@@ -420,7 +410,6 @@
 						<SettingSwitch
 							nested
 							label="Show cross"
-							maturity="beta"
 							description="Medic cross on top of the marker."
 							checked={!liveSettings.medicOverlayHide}
 							onChange={(v) => onPatchSettings({ medicOverlayHide: !v })}
@@ -432,7 +421,6 @@
 								<NumberSetting
 									nested
 									label="Cross size"
-									maturity="beta"
 									unit="%"
 									min={50}
 									max={160}
@@ -457,7 +445,6 @@
 									<NumberSetting
 										nested
 										label="Offset E/W"
-										maturity="beta"
 										unit=""
 										min={-20}
 										max={20}
@@ -473,7 +460,6 @@
 									<NumberSetting
 										nested
 										label="Offset N/S"
-										maturity="beta"
 										unit=""
 										min={-20}
 										max={20}
@@ -490,7 +476,6 @@
 								<SettingSwitch
 									nested
 									label="Cross outline"
-									maturity="beta"
 									description="Dark stroke behind the medic cross."
 									checked={!liveSettings.medicOverlayHideOutline}
 									onChange={(v) =>

@@ -90,7 +90,7 @@
 		<span data-setting-help class="relative z-10 inline-flex shrink-0">
 			<FieldHelp {label} text={help} />
 		</span>
-		<SettingMaturityBadge {maturity} />
+		<SettingMaturityBadge {maturity} variant="dot" />
 		<span
 			class="ml-auto shrink-0 tabular-nums text-surface-600-400 {nested
 				? 'text-[11px]'
