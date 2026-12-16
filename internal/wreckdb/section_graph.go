@@ -294,52 +294,6 @@ func hasLobeExcursion(pts []RibbonPoint, i, j int, mid RibbonPoint, closed bool)
 	return fwd >= lobeExcursionMin
 }
 
-// hasBothLobeExcursions: true figure-8 / bone X — both arcs swing out AND their
-// centroids sit on opposite sides of the meet (not an oval out-and-back strip).
-func hasBothLobeExcursions(pts []RibbonPoint, i, j int, mid RibbonPoint) bool {
-	fwd, back := lobeExcursions(pts, i, j, mid)
-	if fwd < lobeExcursionMin || back < lobeExcursionMin {
-		return false
-	}
-	n := len(pts)
-	if i > j {
-		i, j = j, i
-	}
-	c1 := arcCentroid(pts, i, j)
-	// Complement arc j→…→i
-	var sx, sz float64
-	var m int
-	for k := j; k < n; k++ {
-		sx += pts[k].X
-		sz += pts[k].Z
-		m++
-	}
-	for k := 0; k <= i; k++ {
-		sx += pts[k].X
-		sz += pts[k].Z
-		m++
-	}
-	if m == 0 {
-		return false
-	}
-	c2x, c2z := sx/float64(m), sz/float64(m)
-	return math.Hypot(c1.X-c2x, c1.Z-c2z) >= lobeExcursionMin*1.2
-}
-
-func arcCentroid(pts []RibbonPoint, from, to int) RibbonPoint {
-	if to < from || from < 0 || to >= len(pts) {
-		return RibbonPoint{}
-	}
-	var sx, sy, sz float64
-	n := to - from + 1
-	for k := from; k <= to; k++ {
-		sx += pts[k].X
-		sy += pts[k].Y
-		sz += pts[k].Z
-	}
-	return RibbonPoint{X: sx / float64(n), Y: sy / float64(n), Z: sz / float64(n)}
-}
-
 func lobeExcursions(pts []RibbonPoint, i, j int, mid RibbonPoint) (fwd, back float64) {
 	n := len(pts)
 	if n < 8 || i == j {

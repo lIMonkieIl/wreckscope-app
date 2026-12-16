@@ -255,17 +255,6 @@ type BinRecord struct {
 	Path    []RibbonPoint // stall-path waypoints (hairpins); empty when progress advances evenly
 }
 
-func encodeBinPath(path []RibbonPoint) string {
-	if len(path) < 2 {
-		return ""
-	}
-	raw, err := json.Marshal(path)
-	if err != nil {
-		return ""
-	}
-	return string(raw)
-}
-
 func decodeBinPath(raw string) []RibbonPoint {
 	if raw == "" {
 		return nil

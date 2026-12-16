@@ -1329,7 +1329,6 @@ func concatenateNearPolylines(a, b []RibbonPoint, maxJoin float64) []RibbonPoint
 	}
 	type cand struct {
 		dist float64
-		mode int // 0 a+b, 1 a+rev(b), 2 rev(a)+b → normalize to a then b
 		revB bool
 		pre  bool // b before a
 	}
@@ -1431,35 +1430,6 @@ func mergeShortCorridorArcs(arcs [][]RibbonPoint, junctions []RibbonPoint) [][]R
 	return arcs
 }
 
-func sectionsSpanXZ(secs []Section) float64 {
-	minX, maxX := math.MaxFloat64, -math.MaxFloat64
-	minZ, maxZ := math.MaxFloat64, -math.MaxFloat64
-	any := false
-	for _, sec := range secs {
-		for _, p := range sec.Points {
-			any = true
-			if p.X < minX {
-				minX = p.X
-			}
-			if p.X > maxX {
-				maxX = p.X
-			}
-			if p.Z < minZ {
-				minZ = p.Z
-			}
-			if p.Z > maxZ {
-				maxZ = p.Z
-			}
-		}
-	}
-	if !any {
-		return 0
-	}
-	return math.Hypot(maxX-minX, maxZ-minZ)
-}
-
-// absorbParallelGhostSections: drop stacked same-asphalt strokes. Keeps arms that
-// cross (open X) or sit on distinct elev bands. Prefer longer / higher-hit ribbon.
 func absorbParallelGhostSections(secs []Section) []Section {
 	if len(secs) <= 1 {
 		return secs
@@ -1712,31 +1682,6 @@ func endsShareSingleJunctionCluster(a, b []RibbonPoint) bool {
 	return maxD <= crossoverDist*2.0 && minAB <= crossoverDist*1.5
 }
 
-func corridorPackOutside(secs []Section, samples []RibbonPoint) int {
-	outside := 0
-	for _, p := range samples {
-		best := math.MaxFloat64
-		half := corridorMinWidth * 0.5
-		for _, sec := range secs {
-			if len(sec.Points) < 2 {
-				continue
-			}
-			_, d := nearestPriorOnSegment(sec.Points, p.X, p.Z)
-			if d < best {
-				best = d
-				half = sec.Width * 0.5
-			}
-		}
-		if best > half+1.0 {
-			outside++
-		}
-	}
-	return outside
-}
-
-// polishCorridorSection: dense centreline hugging the trail pack on lobes.
-// Heavy multi-pass smooth chord-cut curves (smoke4 00:04–06) — prefer pack nudge
-// + light smooth with dense verts.
 func polishCorridorSection(s Section, samples []RibbonPoint, sessions int) Section {
 	if len(s.Points) < 3 {
 		return s
@@ -2051,17 +1996,6 @@ func samplesInComponent(samples []RibbonPoint, comp []cellKey) []RibbonPoint {
 	return out
 }
 
-// corridorSpine: single best journey spine (extent × length) through the component.
-func corridorSpine(journeys []*Journey, comp []cellKey, compSamples []RibbonPoint) []RibbonPoint {
-	spines := corridorSpines(journeys, comp, compSamples, 1)
-	if len(spines) == 0 {
-		return nil
-	}
-	return spines[0]
-}
-
-// corridorSpines: up to maxN diverse journey paths. Greedy — each next spine must
-// cover pack samples the previous ones missed (bone lobes no single car visits).
 func corridorSpines(journeys []*Journey, comp []cellKey, compSamples []RibbonPoint, maxN int) [][]RibbonPoint {
 	if maxN < 1 {
 		maxN = 1
@@ -2344,14 +2278,6 @@ func corridorGeometry(spine []RibbonPoint, samples []RibbonPoint, sessions int) 
 	return center, width, closed, hits
 }
 
-func absLatsOf(lats []float64) []float64 {
-	out := make([]float64, len(lats))
-	for i, v := range lats {
-		out[i] = math.Abs(v)
-	}
-	return out
-}
-
 func corridorHasCrossover(pts []RibbonPoint) bool {
 	_, junc := splitAtCrossovers(pts, false)
 	return len(junc) > 0
@@ -2506,74 +2432,6 @@ func alignSectionsToPackMedian(secs []Section, samples []RibbonPoint) []Section 
 	return out
 }
 
-// openClosedNearJoins: a closed lobe next to an open end can't fuse — rotate the
-// ring so the seam sits at the junction and mark it open for bridge/union.
-func openClosedNearJoins(secs []Section, dist float64) []Section {
-	if len(secs) < 2 || dist < 1 {
-		return secs
-	}
-	out := make([]Section, len(secs))
-	copy(out, secs)
-	type endRef struct {
-		si int
-		p  RibbonPoint
-	}
-	var ends []endRef
-	for i, s := range out {
-		if s.Closed || len(s.Points) < 2 {
-			continue
-		}
-		ends = append(ends, endRef{i, s.Points[0]}, endRef{i, s.Points[len(s.Points)-1]})
-	}
-	for i := range out {
-		if !out[i].Closed || len(out[i].Points) < graphMinSection {
-			continue
-		}
-		bestD := dist
-		bestIdx := -1
-		for _, e := range ends {
-			if e.si == i {
-				continue
-			}
-			if elevLayerDistinct(out[i].Points, out[e.si].Points) {
-				continue
-			}
-			_, d := nearestPointOnPolyline(out[i].Points, e.p.X, e.p.Z)
-			if d < bestD {
-				bestD = d
-				bestIdx = 0
-				bestV := math.MaxFloat64
-				for k, p := range out[i].Points {
-					vd := math.Hypot(p.X-e.p.X, p.Z-e.p.Z)
-					if vd < bestV {
-						bestV = vd
-						bestIdx = k
-					}
-				}
-			}
-		}
-		if bestIdx < 0 {
-			continue
-		}
-		pts := out[i].Points
-		// Drop duplicate close point if present.
-		if len(pts) >= 2 && math.Hypot(pts[0].X-pts[len(pts)-1].X, pts[0].Z-pts[len(pts)-1].Z) < 0.5 {
-			pts = pts[:len(pts)-1]
-		}
-		if bestIdx >= len(pts) {
-			bestIdx = 0
-		}
-		rot := append([]RibbonPoint(nil), pts[bestIdx:]...)
-		rot = append(rot, pts[:bestIdx]...)
-		out[i].Points = rot
-		out[i].Closed = false
-	}
-	return out
-}
-
-// bridgeCollinearArmGaps merges open fragments that are end-to-end on the same
-// heading (paperclip long straights). Does NOT join opposite parallels.
-// samples veto empty invent chords.
 func bridgeCollinearArmGaps(secs []Section, maxGap float64, samples []RibbonPoint) []Section {
 	if len(secs) < 2 || maxGap < 1 {
 		return secs

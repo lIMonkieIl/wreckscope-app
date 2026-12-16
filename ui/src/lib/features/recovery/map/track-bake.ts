@@ -36,11 +36,3 @@ export function bakeOverlayReady(
 	const min = opts.minConfidence ?? 0.7;
 	return (meta.confidence ?? 0) >= min;
 }
-
-/** @deprecated Prefer bakeOverlayReady — bake must not replace SVG until proven. */
-export function preferBakedRoad(
-	meta: TrackBakeMeta | null | undefined,
-	opts: { bakeReady?: boolean; minConfidence?: number } = {},
-): boolean {
-	return bakeOverlayReady(meta, opts);
-}

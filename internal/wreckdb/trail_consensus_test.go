@@ -23,7 +23,7 @@ func TestTrailConsensusCoversFullOval(t *testing.T) {
 		return &Journey{ID: int64(slot), Slot: slot, Samples: samples}
 	}
 	// Partial scaffolds that together cover the ring — must not leave a Sector-2-style hole.
-	secs := trailConsensusRoad([]*Journey{
+	secs := corridorRoad([]*Journey{
 		mk(1, 0.0), mk(2, 0.35), mk(3, 0.7),
 	}, 2)
 	if len(secs) < 1 {
@@ -52,7 +52,7 @@ func TestTrailConsensusNeckNotDoubleStrip(t *testing.T) {
 		}
 		return &Journey{ID: int64(slot), Slot: slot, Samples: samples}
 	}
-	secs := trailConsensusRoad([]*Journey{mk(1, -4), mk(2, 0), mk(3, 4), mk(4, -2)}, 2)
+	secs := corridorRoad([]*Journey{mk(1, -4), mk(2, 0), mk(3, 4), mk(4, -2)}, 2)
 	if len(secs) != 1 {
 		t.Fatalf("parallel trails must merge to 1 corridor, got %d", len(secs))
 	}
@@ -78,7 +78,7 @@ func TestTrailConsensusBowTieNotSingleClosedBlob(t *testing.T) {
 		})
 	}
 	j := &Journey{ID: 1, Slot: 1, Samples: samples}
-	secs := trailConsensusRoad([]*Journey{j, j}, 2)
+	secs := corridorRoad([]*Journey{j, j}, 2)
 	if len(secs) < 1 {
 		t.Fatal("expected bow-tie geometry")
 	}

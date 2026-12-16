@@ -1,11 +1,5 @@
 package wreckdb
 
-// trailConsensusRoad delegates to corridorRoad — kept as a named entry for older tests.
-// Proper architecture: journeys → occupancy corridor → centreline + envelope → ribbons.
-func trailConsensusRoad(journeys []*Journey, sessions int) []Section {
-	return corridorRoad(journeys, sessions)
-}
-
 // journeyRibbonDense: journey samples at ~trail stroke density.
 func journeyRibbonDense(j *Journey) []RibbonPoint {
 	if j == nil {

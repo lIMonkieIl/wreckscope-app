@@ -303,7 +303,7 @@ func TestConsensusCollapsesParallelCorridor(t *testing.T) {
 		return &Journey{ID: int64(slot), Slot: slot, Samples: samples}
 	}
 	// Two cars on same oval, ~6m lateral offset — must collapse to one section.
-	secs := consensusRoad([]*Journey{mk(1, -3), mk(2, 3), mk(3, 0)}, 2)
+	secs := corridorRoad([]*Journey{mk(1, -3), mk(2, 3), mk(3, 0)}, 2)
 	if len(secs) != 1 {
 		t.Fatalf("parallel corridor must be one section, got %d", len(secs))
 	}
@@ -385,7 +385,7 @@ func TestConsensusBowTieSurvivesStrongerCollapse(t *testing.T) {
 		}
 		return &Journey{ID: int64(slot), Slot: slot, Samples: samples}
 	}
-	secs := consensusRoad([]*Journey{mk(1), mk(2), mk(3)}, 2)
+	secs := corridorRoad([]*Journey{mk(1), mk(2), mk(3)}, 2)
 	if len(secs) < 1 {
 		t.Fatal("expected bow-tie section")
 	}

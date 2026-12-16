@@ -54,7 +54,7 @@ func TestOpposingTrafficCollapsesToOneSection(t *testing.T) {
 		}
 		return &Journey{ID: int64(slot), Slot: slot, Samples: samples}
 	}
-	secs := consensusRoad([]*Journey{mk(1, false), mk(2, true), mk(3, false)}, 2)
+	secs := corridorRoad([]*Journey{mk(1, false), mk(2, true), mk(3, false)}, 2)
 	if len(secs) != 1 {
 		t.Fatalf("opposing on same oval asphalt → one section, got %d", len(secs))
 	}
@@ -77,7 +77,7 @@ func TestElevAlternateEmitsSeparateSection(t *testing.T) {
 		return &Journey{ID: int64(slot), Slot: slot, Samples: samples}
 	}
 	// Ground oval + elevated copy (overpass-style) sharing XZ.
-	secs := consensusRoad([]*Journey{
+	secs := corridorRoad([]*Journey{
 		mk(1, 0), mk(2, 0), mk(3, 0),
 		mk(4, 8), mk(5, 8),
 	}, 2)
@@ -114,7 +114,7 @@ func TestMultiRouteFarLeftoverKept(t *testing.T) {
 		return &Journey{ID: int64(slot), Slot: slot, Samples: samples}
 	}
 	// Two disjoint ovals — multi-route / suicide-style secondary loop.
-	secs := consensusRoad([]*Journey{
+	secs := corridorRoad([]*Journey{
 		oval(1, 0, 0, 70, 40),
 		oval(2, 0, 0, 70, 40),
 		oval(3, 200, 0, 50, 30),
@@ -156,7 +156,7 @@ func TestCorridorAbsorbKillsNearParallelStrip(t *testing.T) {
 		return &Journey{ID: int64(slot), Slot: slot, Samples: samples}
 	}
 	// Mid-race style: several parallel ovals — must paint as one corridor.
-	secs := consensusRoad([]*Journey{mk(1, -5), mk(2, 0), mk(3, 5), mk(4, -2), mk(5, 3)}, 1)
+	secs := corridorRoad([]*Journey{mk(1, -5), mk(2, 0), mk(3, 5), mk(4, -2), mk(5, 3)}, 1)
 	if len(secs) != 1 {
 		t.Fatalf("mid-race parallel strips must collapse to 1 section, got %d", len(secs))
 	}

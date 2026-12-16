@@ -88,7 +88,6 @@ type Info struct {
 }
 
 // Learner v2: journeys → section graph → geometry → ribbons.
-// Old progress-bin buildRibbons emit is benched (unused).
 type Learner struct {
 	mu             sync.Mutex
 	db             *DB
@@ -995,29 +994,3 @@ func (l *Learner) noteLapFinishLocked(s Sample) {
 // Persisting joined-ribbon centreline kept poisoning paperclip S/F placement.
 func (l *Learner) maybeLockSectorPathLocked() {}
 
-func maxSectionWidth(secs []Section) float64 {
-	w := 0.0
-	for _, s := range secs {
-		if s.Width > w {
-			w = s.Width
-		}
-	}
-	return w
-}
-
-func (l *Learner) saveSectorAnchorLocked() {
-	if l.db == nil || l.trackID == "" || !l.sectorLocked || len(l.sectorPath) < 2 {
-		return
-	}
-	_ = l.db.SaveSectorAnchor(&SectorAnchor{
-		TrackID:        l.trackID,
-		FinishX:        l.sectorFinishX,
-		FinishZ:        l.sectorFinishZ,
-		FinishHeading:  l.sectorFinishHead,
-		PathPoints:     append([]RibbonPoint(nil), l.sectorPath...),
-		PathWidth:      l.sectorPathWidth,
-		PathClosed:     l.sectorPathClosed,
-		OriginOffset:   l.sectorOriginOff,
-		SessionsAtLock: l.sessionCount,
-	})
-}

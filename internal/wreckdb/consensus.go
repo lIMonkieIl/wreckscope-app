@@ -3,7 +3,6 @@ package wreckdb
 import "math"
 
 const (
-	consensusBins        = 144 // denser — match trail polyline quality (203148)
 	consensusMinJourneys = 1
 	minLateralWidth      = 3.5
 	maxLateralWidth      = 12.0 // trail-pack hug — was 16–28 bloating
@@ -18,14 +17,6 @@ const (
 	gapFillMax           = 45.0 // ignore teleport junk beyond this
 )
 
-// consensusRoad is the learn emit entry — occupancy corridor road.
-// Graph-spine helpers remain for tests / absorb utilities; they are not the draw path.
-func consensusRoad(journeys []*Journey, sessions int) []Section {
-	return corridorRoad(journeys, sessions)
-}
-
-// blendSectionsProgressive softly pulls new consensus toward prior-race ribbons where they
-// already agree on asphalt. Makes session 2+ look cleaner without inventing geometry.
 func blendSectionsProgressive(prev, next []Section, sessions int) []Section {
 	if len(prev) == 0 || len(next) == 0 || sessions < 2 {
 		return next
@@ -131,79 +122,6 @@ func dedupeOverlappingSections(secs []Section) []Section {
 	return out
 }
 
-func consensusOneLayer(usable []*Journey, sessions int) []Section {
-	nodes, adj := journeyEdgeGraph(usable)
-	if len(nodes) < graphMinSection {
-		return nil
-	}
-	spine := extractMainSpine(nodes, adj)
-	if len(spine) < graphMinSection {
-		return nil
-	}
-	// Prefer dense journey polylines (same samples that draw trails) when they
-	// already cover the spine corridor — trail quality over coarse cell walk.
-	spine = preferTrailQualitySpine(spine, usable)
-	spine = collapseAntiParallelCorridors(spine, parallelCollapseDist)
-	spine = collapseNeckCorridor(spine, neckMergeDist)
-	// Absorb / gap-fill once the spine is established (avoid wiping short grow tips).
-	if len(spine) >= 24 {
-		spine = absorbNearWalks(nodes, adj, spine)
-		spine = fillSpineGaps(spine, usable)
-		spine = collapseAntiParallelCorridors(spine, parallelCollapseDist)
-		spine = collapseNeckCorridor(spine, neckMergeDist)
-	}
-
-	// Primary geometry always from the main spine (neck + crossover materialize).
-	// Junction walks only add true branch corridors that don't sit on that asphalt —
-	// preferring walks first fractured ovals into multi-strip junk (degree noise).
-	center, width, closed, hits := refineConsensus(spine, usable, sessions)
-	if len(center) < 3 {
-		return nil
-	}
-	out := materializeSectionsFromSpine(center, width, hits, closed)
-	if len(out) == 0 {
-		return nil
-	}
-
-	appendIfFar := func(path []RibbonPoint) {
-		path = collapseAntiParallelCorridors(path, parallelCollapseDist)
-		path = collapseNeckCorridor(path, neckMergeDist)
-		c, w, cl, h := refineConsensus(path, usable, sessions)
-		if len(c) < graphMinSection {
-			return
-		}
-		for _, sec := range materializeSectionsFromSpine(c, w, h, cl) {
-			overlap := false
-			for _, m := range out {
-				// Closed main corridors absorb partial arcs that still sit on the same ring.
-				near := meanNearestDist(m.Points, sec.Points) < corridorAbsorbDist
-				partial := m.Closed && meanNearestDist(sec.Points, m.Points) < corridorAbsorbDist*0.75
-				if sectionOverlapsCorridor(m.Points, sec.Points) || near || partial {
-					overlap = true
-					break
-				}
-			}
-			if !overlap {
-				out = append(out, sec)
-			}
-		}
-	}
-
-	jKeys := extractJunctionKeys(adj)
-	if len(jKeys) >= 2 {
-		for _, path := range walkSectionsBetweenJunctions(nodes, adj, jKeys) {
-			appendIfFar(path)
-		}
-	}
-
-	mainPts := out[0].Points
-	for _, path := range extractLeftoverFar(nodes, adj, mainPts) {
-		appendIfFar(path)
-	}
-	return out
-}
-
-// partitionElevBands splits journeys by median Y when an overpass-sized gap exists.
 func partitionElevBands(journeys []*Journey) (ground, elevated []*Journey) {
 	if len(journeys) < 2 {
 		return journeys, nil
@@ -391,20 +309,6 @@ func unionSectionJunctions(secs []Section, dist float64) []Section {
 	return secs
 }
 
-func lerpRibbon(a, b RibbonPoint, t float64) RibbonPoint {
-	if t < 0 {
-		t = 0
-	}
-	if t > 1 {
-		t = 1
-	}
-	return RibbonPoint{
-		X: a.X*(1-t) + b.X*t,
-		Y: a.Y*(1-t) + b.Y*t,
-		Z: a.Z*(1-t) + b.Z*t,
-	}
-}
-
 func nearestPointOnPolyline(pts []RibbonPoint, x, z float64) (RibbonPoint, float64) {
 	if len(pts) == 0 {
 		return RibbonPoint{}, math.MaxFloat64
@@ -434,34 +338,6 @@ func nearestPointOnPolyline(pts []RibbonPoint, x, z float64) (RibbonPoint, float
 	return best, bestD
 }
 
-// absorbNearWalks folds leftover graph walks that hug the main spine into it (no second strip).
-func absorbNearWalks(nodes map[cellKey]*gNode, adj map[cellKey][]gEdge, spine []RibbonPoint) []RibbonPoint {
-	if len(spine) < graphMinSection {
-		return spine
-	}
-	// Tight cover so near-parallel walks still appear as candidates to fold in.
-	extra := extractLeftoverCandidates(nodes, adj, spine, 1, false)
-	out := append([]RibbonPoint(nil), spine...)
-	for _, path := range extra {
-		if len(path) < graphMinSection {
-			continue
-		}
-		if meanNearestDist(spine, path) > corridorAbsorbDist {
-			continue // true alternate route — leave for leftover emit
-		}
-		for _, p := range path {
-			if nearestPriorDist(out, p.X, p.Z) > gapFillDist*0.6 {
-				out = insertPointNearSpine(out, p)
-			}
-		}
-	}
-	if len(out) < graphMinSection {
-		return spine
-	}
-	return softSmoothOpen(out, 1)
-}
-
-// fillSpineGaps splices journey samples that lie off the spine but on-track into the centreline.
 func fillSpineGaps(spine []RibbonPoint, journeys []*Journey) []RibbonPoint {
 	if len(spine) < graphMinSection {
 		return spine
@@ -687,55 +563,6 @@ func minInt(a, b int) int {
 	return b
 }
 
-// preferTrailQualitySpine: if the longest usable journeys already trace the track
-// (trail look), densify/replace a coarse graph spine with that polyline consensus.
-func preferTrailQualitySpine(spine []RibbonPoint, journeys []*Journey) []RibbonPoint {
-	if len(spine) < graphMinSection || len(journeys) == 0 {
-		return spine
-	}
-	best := (*Journey)(nil)
-	bestLen := 0.0
-	for _, j := range journeys {
-		if j == nil {
-			continue
-		}
-		pts := decimateJourneySamples(j.Samples, journeyMinStep*0.9)
-		l := journeyLength(pts)
-		if l > bestLen {
-			bestLen = l
-			best = j
-		}
-	}
-	if best == nil || bestLen < graphCellSize*12 {
-		return spine
-	}
-	trail := journeyRibbon(best)
-	if len(trail) < graphMinSection {
-		return spine
-	}
-	// Only adopt when the trail already sits on the graph spine corridor.
-	if meanNearestDist(spine, trail) > corridorAbsorbDist*0.55 {
-		return spine
-	}
-	if pathSpanXZ(trail) < pathSpanXZ(spine)*0.85 {
-		return spine
-	}
-	// Merge: denser trail scaffold, then pull toward spine where they agree.
-	out := resamplePolyline(trail, minInt(len(trail), consensusBins))
-	for i := range out {
-		np, d := nearestPriorOnSegment(spine, out[i].X, out[i].Z)
-		if d < priorActivateR {
-			w := 0.22 * (1 - d/priorActivateR)
-			out[i] = RibbonPoint{
-				X: out[i].X*(1-w) + np.X*w,
-				Y: out[i].Y*(1-w) + np.Y*w,
-				Z: out[i].Z*(1-w) + np.Z*w,
-			}
-		}
-	}
-	return softSmoothOpen(out, 1)
-}
-
 func filterUsableJourneys(journeys []*Journey) []*Journey {
 	out := make([]*Journey, 0, len(journeys))
 	for _, j := range journeys {
@@ -810,294 +637,11 @@ func reinforceNode(nodes map[cellKey]*gNode, k cellKey, p RibbonPoint) {
 	n.Hits++
 }
 
-// extractMainSpine: one heaviest walk/cycle — do not peel the graph into many overlapping sections.
-func extractMainSpine(nodes map[cellKey]*gNode, adj map[cellKey][]gEdge) []RibbonPoint {
-	if len(adj) == 0 {
-		return nil
-	}
-	starts := spineStartCandidates(nodes, adj)
-	bestKeys := []cellKey{}
-	for _, start := range starts {
-		for _, cycle := range []bool{true, false} {
-			pathKeys := walkHeaviest(adj, start, cycle)
-			if len(pathKeys) > len(bestKeys) {
-				bestKeys = pathKeys
-			}
-		}
-	}
-	out := make([]RibbonPoint, 0, len(bestKeys))
-	for _, k := range bestKeys {
-		if n := nodes[k]; n != nil {
-			out = append(out, RibbonPoint{X: n.X, Y: n.Y, Z: n.Z})
-		}
-	}
-	return out
-}
-
-// spineStartCandidates: heaviest node + open-path sources (fewest ins, has outs).
-func spineStartCandidates(nodes map[cellKey]*gNode, adj map[cellKey][]gEdge) []cellKey {
-	inDeg := map[cellKey]int{}
-	for _, edges := range adj {
-		for _, e := range edges {
-			inDeg[e.To]++
-		}
-	}
-	seen := map[cellKey]bool{}
-	var out []cellKey
-	add := func(k cellKey) {
-		if seen[k] || len(adj[k]) == 0 {
-			return
-		}
-		seen[k] = true
-		out = append(out, k)
-	}
-	add(heaviestNode(nodes, adj))
-	// Prefer sources / endpoints so open arcs aren't walked from the tip backward one step.
-	type ranked struct {
-		k     cellKey
-		score int
-	}
-	var ends []ranked
-	for k, edges := range adj {
-		if len(edges) == 0 {
-			continue
-		}
-		score := len(edges)*10 - inDeg[k]
-		if n := nodes[k]; n != nil {
-			score += n.Hits
-		}
-		ends = append(ends, ranked{k, score})
-	}
-	for i := 0; i < len(ends); i++ {
-		for j := i + 1; j < len(ends); j++ {
-			if ends[j].score > ends[i].score || (ends[j].score == ends[i].score && cellKeyLess(ends[j].k, ends[i].k)) {
-				ends[i], ends[j] = ends[j], ends[i]
-			}
-		}
-	}
-	for i := 0; i < len(ends) && i < 6; i++ {
-		add(ends[i].k)
-	}
-	return out
-}
-
 func cellKeyLess(a, b cellKey) bool {
 	if a.CX != b.CX {
 		return a.CX < b.CX
 	}
 	return a.CZ < b.CZ
-}
-
-func heaviestNode(nodes map[cellKey]*gNode, adj map[cellKey][]gEdge) cellKey {
-	best := cellKey{}
-	bestScore := -1
-	have := false
-	for k, edges := range adj {
-		score := 0
-		if n := nodes[k]; n != nil {
-			score += n.Hits
-		}
-		for _, e := range edges {
-			score += e.Weight
-		}
-		if !have || score > bestScore || (score == bestScore && cellKeyLess(k, best)) {
-			bestScore = score
-			best = k
-			have = true
-		}
-	}
-	return best
-}
-
-func walkHeaviest(adj map[cellKey][]gEdge, start cellKey, preferCycle bool) []cellKey {
-	cur := start
-	visited := map[[2]cellKey]bool{}
-	path := []cellKey{start}
-	for step := 0; step < graphMaxWalk; step++ {
-		edges := adj[cur]
-		bestTo := cellKey{}
-		bestW := 0
-		found := false
-		for _, e := range edges {
-			if e.Weight < 1 {
-				continue
-			}
-			ek := [2]cellKey{cur, e.To}
-			if visited[ek] {
-				continue
-			}
-			if !found || e.Weight > bestW || (e.Weight == bestW && cellKeyLess(e.To, bestTo)) {
-				bestW = e.Weight
-				bestTo = e.To
-				found = true
-			}
-		}
-		if !found {
-			break
-		}
-		visited[[2]cellKey{cur, bestTo}] = true
-		path = append(path, bestTo)
-		cur = bestTo
-		if preferCycle && cur == start && len(path) >= graphMinSection {
-			return path
-		}
-	}
-	return path
-}
-
-func refineConsensus(spine []RibbonPoint, journeys []*Journey, sessions int) ([]RibbonPoint, float64, bool, int) {
-	spine = softSmoothOpen(removeSpikes(spine, false), 1)
-	if len(spine) < 3 {
-		return nil, 0, false, 0
-	}
-	resampled := resamplePolyline(spine, consensusBins)
-	if len(resampled) < 3 {
-		return nil, 0, false, 0
-	}
-
-	type binAcc struct {
-		xs, zs, ys []float64
-		lats       []float64
-		n          int
-	}
-	bins := make([]binAcc, len(resampled))
-	hits := 0
-
-	for _, j := range journeys {
-		pts := decimateJourneySamples(j.Samples, journeyMinStep*0.85)
-		for _, s := range pts {
-			idx, lat, ok := projectToPolyline(resampled, s.X, s.Z)
-			if !ok {
-				continue
-			}
-			// Elevation gate: overpass / stacked routes don't smear into this layer.
-			if math.Abs(s.Y-resampled[idx].Y) >= elevSepMetres {
-				continue
-			}
-			bins[idx].xs = append(bins[idx].xs, s.X)
-			bins[idx].zs = append(bins[idx].zs, s.Z)
-			bins[idx].ys = append(bins[idx].ys, s.Y)
-			bins[idx].lats = append(bins[idx].lats, lat)
-			bins[idx].n++
-			hits++
-		}
-	}
-
-	center := make([]RibbonPoint, 0, len(resampled))
-	allAbsLat := make([]float64, 0, hits)
-	for i := range bins {
-		if bins[i].n == 0 {
-			center = append(center, resampled[i])
-			continue
-		}
-		center = append(center, RibbonPoint{
-			X: medianFloat(bins[i].xs),
-			Y: medianFloat(bins[i].ys),
-			Z: medianFloat(bins[i].zs),
-		})
-		for _, lat := range bins[i].lats {
-			allAbsLat = append(allAbsLat, math.Abs(lat))
-		}
-	}
-	// Trail-quality: light smooth, keep density close to journey polylines.
-	center = softSmoothOpen(removeSpikes(center, false), 1)
-	center = decimateRibbon(center, 2.2)
-
-	width := ribbonWidthWorld(sessions)
-	if len(allAbsLat) >= 8 {
-		// Cover the trail envelope (cars sit on asphalt) — not a skinny centre stripe.
-		p := percentileFloat(allAbsLat, 0.82)
-		w := p * 2.45
-		if w < minLateralWidth {
-			w = minLateralWidth
-		}
-		if w > maxLateralWidth {
-			w = maxLateralWidth
-		}
-		width = w
-	}
-
-	closed := false
-	if len(center) >= 24 {
-		d := math.Hypot(center[0].X-center[len(center)-1].X, center[0].Z-center[len(center)-1].Z)
-		med := medianPolylineStep(center)
-		if d <= med*2.2 && d <= graphCellSize*3 {
-			closed = true
-			center = finishCenterline(center, true)
-		} else {
-			center = finishCenterline(center, false)
-		}
-	} else {
-		center = finishCenterline(center, false)
-	}
-	if hits < 1 {
-		hits = len(center)
-	}
-	return center, width, closed, hits
-}
-
-func extractLeftoverFar(nodes map[cellKey]*gNode, adj map[cellKey][]gEdge, main []RibbonPoint) [][]RibbonPoint {
-	// Wide cover + skip near corridors → only true alternate routes emit.
-	return extractLeftoverCandidates(nodes, adj, main, 3, true)
-}
-
-func extractLeftoverCandidates(
-	nodes map[cellKey]*gNode,
-	adj map[cellKey][]gEdge,
-	main []RibbonPoint,
-	coverRadius int,
-	skipNear bool,
-) [][]RibbonPoint {
-	// Spatial corridor cover (not just cell radius) so main-oval fringe stubs
-	// don't steal leftover walks from true far components.
-	nearDist := float64(coverRadius+1) * graphCellSize
-	if skipNear {
-		nearDist = corridorAbsorbDist
-	}
-	if nearDist < graphCellSize {
-		nearDist = graphCellSize
-	}
-	nodeNear := func(k cellKey) bool {
-		n := nodes[k]
-		if n == nil {
-			return false
-		}
-		return nearestPriorDist(main, n.X, n.Z) < nearDist
-	}
-	remain := map[cellKey]map[cellKey]int{}
-	for from, edges := range adj {
-		if nodeNear(from) {
-			continue
-		}
-		m := map[cellKey]int{}
-		for _, e := range edges {
-			if nodeNear(e.To) || e.Weight < 1 {
-				continue
-			}
-			m[e.To] = e.Weight
-		}
-		if len(m) > 0 {
-			remain[from] = m
-		}
-	}
-	var out [][]RibbonPoint
-	for try := 0; try < 6; try++ {
-		start, ok := pickWalkStart(remain, nodes)
-		if !ok {
-			break
-		}
-		path, _, _ := walkSection(remain, nodes, start)
-		if len(path) < graphMinSection {
-			// Drop exhausted stub so we can reach far components.
-			delete(remain, start)
-			continue
-		}
-		if skipNear && meanNearestDist(main, path) < corridorAbsorbDist {
-			continue
-		}
-		out = append(out, path)
-	}
-	return out
 }
 
 func resamplePolyline(pts []RibbonPoint, n int) []RibbonPoint {

@@ -156,55 +156,6 @@ func dedupeRibbonJoins(pts []RibbonPoint) []RibbonPoint {
 	return pts
 }
 
-// solidPathFromJourneys picks a long near-closed journey as sector lock path
-// when published ribbons are still fragmented.
-func solidPathFromJourneys(closedJ []*Journey, active map[int]*Journey) ([]RibbonPoint, float64, bool, bool) {
-	bestPts := []RibbonPoint(nil)
-	bestLen := 0.0
-	consider := func(j *Journey) {
-		if j == nil || len(j.Samples) < 24 {
-			return
-		}
-		pts := make([]RibbonPoint, 0, len(j.Samples))
-		for _, s := range j.Samples {
-			pts = append(pts, RibbonPoint{X: s.X, Y: s.Y, Z: s.Z})
-		}
-		pts = dedupeRibbonJoins(pts)
-		if len(pts) < 16 {
-			return
-		}
-		openLen := polylineLength(pts)
-		if openLen < 150 {
-			return
-		}
-		gap := math.Hypot(pts[0].X-pts[len(pts)-1].X, pts[0].Z-pts[len(pts)-1].Z)
-		if gap > math.Min(80, openLen*0.08) {
-			return
-		}
-		if openLen > bestLen {
-			bestLen = openLen
-			bestPts = pts
-		}
-	}
-	for _, j := range closedJ {
-		consider(j)
-	}
-	for _, j := range active {
-		consider(j)
-	}
-	if len(bestPts) < 16 {
-		return nil, 0, false, false
-	}
-	return bestPts, 8, true, true
-}
-
-// nearestArcOnPath returns arc-length of closest point on path to (x,z).
-// When hasHeading, prefer segments whose tangent aligns with travel (paperclip:
-// reject the opposite parallel straight).
-func nearestArcOnPath(pts []RibbonPoint, closed bool, x, z float64) float64 {
-	return nearestArcOnPathHeading(pts, closed, x, z, 0, false)
-}
-
 func nearestArcOnPathHeading(pts []RibbonPoint, closed bool, x, z, heading float64, hasHeading bool) float64 {
 	if len(pts) < 2 {
 		return 0

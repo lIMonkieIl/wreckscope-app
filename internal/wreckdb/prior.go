@@ -239,39 +239,6 @@ func nearestPriorDist(prior []RibbonPoint, x, z float64) float64 {
 	return best
 }
 
-func nearestPriorPoint(prior []RibbonPoint, x, z float64) (RibbonPoint, float64) {
-	best := RibbonPoint{}
-	bestD := math.MaxFloat64
-	for _, p := range prior {
-		d := math.Hypot(p.X-x, p.Z-z)
-		if d < bestD {
-			bestD = d
-			best = p
-		}
-	}
-	return best, bestD
-}
-
-func worldSamplesFromBins(bins []binState) []RibbonPoint {
-	var out []RibbonPoint
-	for _, b := range bins {
-		if !b.occupied || b.Hits < 1 {
-			continue
-		}
-		if len(b.Path) >= 2 {
-			out = append(out, b.Path...)
-			continue
-		}
-		out = append(out, RibbonPoint{X: b.X, Y: b.Y, Z: b.Z})
-	}
-	return out
-}
-
-// ensurePriorFitLocked is a no-op stub — v2 fits prior from journeys in learn.go.
-func (l *Learner) ensurePriorFitLocked() {}
-
-// nearestPriorOnSegment projects (x,z) onto the prior polyline (not raw vertices).
-// Vertex nearest-neighbour zigzagged dual edges; segment projection stays on-centerline.
 func nearestPriorOnSegment(prior []RibbonPoint, x, z float64) (RibbonPoint, float64) {
 	best := RibbonPoint{X: x, Z: z}
 	bestD := math.MaxFloat64

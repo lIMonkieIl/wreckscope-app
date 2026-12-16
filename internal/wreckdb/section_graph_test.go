@@ -116,7 +116,7 @@ func TestTrailQualityWidthCoversEnvelope(t *testing.T) {
 		}
 		return &Journey{ID: int64(slot), Slot: slot, Samples: samples}
 	}
-	secs := consensusRoad([]*Journey{mk(1, -4), mk(2, 0), mk(3, 4), mk(4, -2)}, 2)
+	secs := corridorRoad([]*Journey{mk(1, -4), mk(2, 0), mk(3, 4), mk(4, -2)}, 2)
 	if len(secs) != 1 {
 		t.Fatalf("want 1 corridor, got %d", len(secs))
 	}
@@ -183,7 +183,7 @@ func TestJunctionWalkEmitsSectionEdges(t *testing.T) {
 		mk(3, left), mk(4, left),
 		mk(5, right), mk(6, right),
 	}
-	secs := consensusRoad(js, 2)
+	secs := corridorRoad(js, 2)
 	if len(secs) < 1 {
 		t.Fatal("Y-junction should produce section geometry")
 	}
