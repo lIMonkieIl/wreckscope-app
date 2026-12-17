@@ -71,12 +71,15 @@
 		replaySeconds,
 		shouldShowBetweenRaceSlideshow,
 		slideDurationMs,
-		slidesForPack,
 		type BetweenRaceAssets,
 		type BetweenRacePack,
 		type BetweenRaceSlide,
 	} from './betweenRace';
 	import { fetchBetweenRaceLoadingAssets } from './client';
+	import {
+		createMedicRaceTracker,
+		type MedicIncidentRecord,
+	} from './medicRaceStats';
 	import {
 		effectiveMedicSlots,
 		type DashboardView,
@@ -616,6 +619,7 @@
 			(snapshot.trackLearn?.ribbons?.length ?? 0) > 0
 		),
 	);
+	let dashboardView = $derived(normalizeView(liveSettings.view));
 	let slideshowActive = $derived(
 		!pauseHold &&
 			shouldShowBetweenRaceSlideshow(
@@ -626,6 +630,7 @@
 				snapshot.race ?? betweenRacePack?.race,
 				betweenRaceAssets,
 				snapshot,
+				dashboardView,
 			) &&
 			!!betweenRaceSlide,
 	);
@@ -743,6 +748,7 @@
 				snapshot.race ?? betweenRacePack.race,
 				betweenRaceAssets,
 				snapshot,
+				dashboardView,
 			)
 		) {
 			return;
@@ -760,6 +766,7 @@
 				betweenRaceInCycle,
 				pack,
 				betweenRaceAssets,
+				normalizeView(liveSettings.view),
 			);
 			if (step.hold) {
 				// Once done (or cycle empty) — keep current slide; assets arrival can start cycle.
@@ -778,7 +785,8 @@
 	function enterCycleIfReady() {
 		const cycle = cycleSlidesForAssets(betweenRaceAssets);
 		if (!cycle.length || !betweenRacePack) return false;
-		if (!betweenRaceOnceDone && onceSlidesForPack(betweenRacePack).length) return false;
+		if (!betweenRaceOnceDone && onceSlidesForPack(betweenRacePack, dashboardView).length)
+			return false;
 		betweenRaceInCycle = true;
 		betweenRaceOnceDone = true;
 		setBetweenRaceSlideUi(cycle[0]);
@@ -863,55 +871,17 @@
 							: ['Waiting for Wreckfest 2', 'Start the game and enter a race.'],
 	);
 
-	type IncidentRecord = {
-		id: string;
-		driver: string;
-		started: string;
-		state: 'caution' | 'alert';
-		score?: number;
-		factors?: RecoveryCar['scoreFactors'];
-		reason: string;
-		outcome: 'Active' | 'Cleared' | 'Session ended' | 'Unrecoverable' | 'False alarm';
-	};
-	let incidentHistory = $state<IncidentRecord[]>([]);
+	const medicRaceTracker = createMedicRaceTracker();
+	let incidentHistory = $state<MedicIncidentRecord[]>([]);
 
-	function recordIncidents(next: TelemetrySnapshot, sessionChanged: boolean) {
-		const active = new Set<string>();
-		for (const car of next.cars) {
-			const id = car.incidentId;
-			if (!id || car.slot === next.localSlot || (car.state !== 'caution' && car.state !== 'alert'))
-				continue;
-			active.add(id);
-			const existing = incidentHistory.find((entry) => entry.id === id);
-			if (
-				existing?.state === 'alert' ||
-				existing?.state === car.state ||
-				existing?.outcome === 'False alarm'
-			)
-				continue;
-			const entry: IncidentRecord = {
-				id,
-				driver: car.name || 'Car ' + (car.slot + 1),
-				started: car.incidentSince ?? car.updated,
-				state: car.state,
-				score: car.score,
-				factors: car.scoreFactors,
-				reason: car.reason,
-				outcome: existing?.outcome ?? 'Active',
-			};
-			if (existing) Object.assign(existing, entry);
-			else incidentHistory = [entry, ...incidentHistory].slice(0, 100);
-		}
-		for (const entry of incidentHistory) {
-			if (entry.outcome === 'Active' && !active.has(entry.id)) {
-				entry.outcome = sessionChanged ? 'Session ended' : 'Cleared';
-			}
-		}
+	function syncIncidentHistory() {
+		incidentHistory = [...medicRaceTracker.history()];
 	}
 
-	function markFalseAlarm(entry: IncidentRecord) {
+	function markFalseAlarm(entry: MedicIncidentRecord) {
 		if (snapshot.cars.some((car) => car.incidentId === entry.id)) dismiss(entry.id);
-		entry.outcome = 'False alarm';
+		medicRaceTracker.markFalseAlarm(entry.id);
+		syncIncidentHistory();
 	}
 
 	function resetBetweenRaceUi() {
@@ -932,7 +902,7 @@
 	) {
 		betweenRacePack = pack;
 		betweenRaceAssets = assets;
-		const once = onceSlidesForPack(pack);
+		const once = onceSlidesForPack(pack, normalizeView(liveSettings.view));
 		const cycle = cycleSlidesForAssets(assets);
 		if (!once.length && !cycle.length) {
 			if (opts?.finalize) resetBetweenRaceUi();
@@ -967,12 +937,16 @@
 			resetBetweenRaceUi();
 			return;
 		}
+		const hideBots = !!liveSettings.hideBots;
+		const medicStats = medicRaceTracker.freeze(hideBots);
+		syncIncidentHistory();
 		// Idle/menu shell may lack track — keep last hub label for loading chrome.
 		const enriched: BetweenRacePack = {
 			...pack,
 			track: pack.track || heldHub?.race?.track || hubRace?.track,
 			trackId: pack.trackId || heldHub?.race?.trackId || hubRace?.trackId,
 			race: pack.race ?? heldHub?.race ?? hubRace ?? null,
+			medicStats,
 		};
 		if (enriched.standings.length) {
 			heldHub = {
@@ -986,7 +960,8 @@
 		betweenRaceInCycle = false;
 		betweenRaceOnceDone = true; // idle: skip empty once; go straight to cycle when assets land
 		betweenRaceSlide = null;
-		if (onceSlidesForPack(enriched).length) betweenRaceOnceDone = false;
+		if (onceSlidesForPack(enriched, normalizeView(liveSettings.view)).length)
+			betweenRaceOnceDone = false;
 		applyBetweenRaceSlide(enriched, emptyBetweenRaceAssets());
 		void fetchBetweenRaceLoadingAssets()
 			.then((bundle) => {
@@ -1023,7 +998,16 @@
 			if ([...dismissed].some((id) => !active.has(id)))
 				dismissed = new Set([...dismissed].filter((id) => active.has(id)));
 		}
-		recordIncidents(next, previousMode !== feedMode || next.raceEpoch !== previousEpoch);
+		medicRaceTracker.tick(
+			{ ...next, mode: feedMode },
+			effectiveMedicSlots(next.medics, next.localSlot, liveSettings.view),
+			dismissed,
+			{
+				paused: isGamePaused(next.race),
+				sessionChanged: previousMode !== feedMode || next.raceEpoch !== previousEpoch,
+			},
+		);
+		syncIncidentHistory();
 		const incoming = withNormalizedSettings(next.settings);
 		// Hold optimistic settings until the stream confirms.
 		let settings = incoming;
@@ -1200,14 +1184,14 @@
 	function dismiss(id?: string) {
 		if (!id) return;
 		dismissed = new Set([...dismissed, id]);
-		const entry = incidentHistory.find((item) => item.id === id);
-		if (entry) entry.outcome = 'Unrecoverable';
+		medicRaceTracker.markUnrecoverable(id);
+		syncIncidentHistory();
 		map?.update(snapshot, dismissed, speedUnit);
 	}
 	function undo() {
 		const id = [...dismissed].at(-1);
-		const entry = incidentHistory.find((item) => item.id === id);
-		if (entry) entry.outcome = 'Active';
+		if (id) medicRaceTracker.undoUnrecoverable(id);
+		syncIncidentHistory();
 		dismissed = new Set([...dismissed].slice(0, -1));
 		map?.update(snapshot, dismissed, speedUnit);
 	}

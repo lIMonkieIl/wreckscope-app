@@ -33,6 +33,7 @@
 					.sort((a, b) => a.place - b.place),
 	);
 	let fastest = $derived(pack.fastest ?? null);
+	let medic = $derived(pack.medicStats ?? null);
 	let screenshots = $derived(assets?.screenshots ?? []);
 	let collage = $derived(assets?.collage ?? []);
 	let artWall = $derived(assets?.artWall ?? []);
@@ -42,6 +43,13 @@
 	let title = $derived(
 		slide === 'replay' ? replayCountdownTitle(replayLeftSec) : slideTitle(slide, replaySeconds),
 	);
+
+	function formatStuck(sec: number) {
+		if (sec < 60) return `${sec}s`;
+		const m = Math.floor(sec / 60);
+		const s = sec % 60;
+		return s ? `${m}m ${s}s` : `${m}m`;
+	}
 
 	$effect(() => {
 		if (slide !== 'replay') {
@@ -170,6 +178,85 @@
 		</div>
 
 		<div
+			class="slide-layer slide-layer-fill slide-layer-results"
+			class:active={slide === 'medic'}
+			aria-hidden={slide !== 'medic'}
+		>
+			{#if medic}
+				<div class="results-panel medic-panel" aria-label="Medic results">
+					<div class="medic-hero" aria-label="Headline stats">
+						<article class="medic-stat">
+							<span class="medic-stat-label">Accidents</span>
+							<strong class="medic-stat-value">{medic.accidents}</strong>
+						</article>
+						<article class="medic-stat" data-accent="rescue">
+							<span class="medic-stat-label">Rescues</span>
+							<strong class="medic-stat-value">{medic.rescues}</strong>
+						</article>
+						<article class="medic-stat">
+							<span class="medic-stat-label">Unrecoverable</span>
+							<strong class="medic-stat-value">{medic.unrecoverable}</strong>
+						</article>
+					</div>
+
+					<p class="medic-subline">
+						<span>Recovered {medic.recovered}</span>
+						<span>Checks {medic.checks}</span>
+						<span>Peak queue {medic.peakQueue}</span>
+						<span class="medic-yours">Yours {medic.yours}</span>
+					</p>
+
+					{#if medic.longestStuckSec > 0}
+						<p class="medic-longest">
+							Longest stuck
+							<strong>{medic.longestStuckDriver || '—'}</strong>
+							<span>{formatStuck(medic.longestStuckSec)}</span>
+						</p>
+					{/if}
+
+					{#if medic.reasonMix.length}
+						<ul class="medic-reasons" aria-label="Reason mix">
+							{#each medic.reasonMix as chip (chip.label)}
+								<li>
+									<span>{chip.label}</span>
+									<strong>{chip.count}</strong>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+
+					{#if medic.rescuedList.length}
+						<ul class="medic-rescued" aria-label="Rescued">
+							{#each medic.rescuedList as row (row.driver + row.durationSec)}
+								<li>
+									<strong>{row.driver}</strong>
+									<span>{row.title}</span>
+									<span>{formatStuck(row.durationSec)}</span>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+
+					{#if medic.perMedic && medic.perMedic.length > 1}
+						<ul class="medic-crew" aria-label="Medic rescues">
+							{#each medic.perMedic as row (row.slot)}
+								<li>
+									<span>{row.name}</span>
+									<strong>{row.rescues}</strong>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+
+					<p class="medic-footer">Rescue = medic nearby, then car cleared soon after.</p>
+				</div>
+			{:else}
+				<p class="podium-empty">No medic stats for this race.</p>
+			{/if}
+			<p class="between-race-hint">Next race loading</p>
+		</div>
+
+		<div
 			class="slide-layer slide-layer-fill"
 			class:active={slide === 'screenshots'}
 			aria-hidden={slide !== 'screenshots'}
@@ -261,6 +348,7 @@
 		transition: background 700ms ease;
 	}
 	.between-race-slideshow[data-slide='podium'],
+	.between-race-slideshow[data-slide='medic'],
 	.between-race-slideshow[data-slide='screenshots'],
 	.between-race-slideshow[data-slide='collage'],
 	.between-race-slideshow[data-slide='artwall'],
@@ -597,6 +685,117 @@
 		.mosaic-12 {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 			grid-template-rows: repeat(auto-fit, minmax(0, 1fr));
+		}
+	}
+	.medic-panel {
+		gap: 0.65rem;
+		align-content: start;
+	}
+	.medic-hero {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 0.55rem;
+	}
+	.medic-stat {
+		display: grid;
+		gap: 0.2rem;
+		justify-items: center;
+		text-align: center;
+		padding: 0.75rem 0.45rem;
+		border-radius: var(--radius-container, 0.75rem);
+		background: color-mix(in oklab, var(--color-surface-100-900, #1a2224) 92%, transparent);
+		border: 1px solid color-mix(in oklab, var(--map-label, #9aa8b0) 18%, transparent);
+		color: var(--map-label, inherit);
+	}
+	.medic-stat[data-accent='rescue'] {
+		border-color: color-mix(in oklab, #55c3fe 40%, transparent);
+	}
+	.medic-stat-label {
+		font-size: 0.68rem;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+		opacity: 0.72;
+	}
+	.medic-stat-value {
+		font-size: 1.55rem;
+		font-variant-numeric: tabular-nums;
+		line-height: 1;
+	}
+	.medic-subline,
+	.medic-longest,
+	.medic-footer {
+		margin: 0;
+		color: var(--map-label, inherit);
+	}
+	.medic-subline {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.35rem 0.85rem;
+		font-size: 0.8rem;
+		opacity: 0.85;
+	}
+	.medic-yours {
+		font-weight: 700;
+	}
+	.medic-longest {
+		font-size: 0.82rem;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.35rem 0.55rem;
+		align-items: baseline;
+	}
+	.medic-reasons,
+	.medic-rescued,
+	.medic-crew {
+		list-style: none;
+		margin: 0;
+		padding: 0.4rem 0.55rem;
+		display: grid;
+		gap: 0.25rem;
+		border-radius: var(--radius-container, 0.75rem);
+		background: color-mix(in oklab, var(--color-surface-100-900, #1a2224) 88%, transparent);
+		border: 1px solid color-mix(in oklab, var(--map-label, #9aa8b0) 14%, transparent);
+		color: var(--map-label, inherit);
+	}
+	.medic-reasons {
+		grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+		gap: 0.35rem 0.75rem;
+	}
+	.medic-reasons li,
+	.medic-crew li {
+		display: flex;
+		justify-content: space-between;
+		gap: 0.5rem;
+		font-size: 0.78rem;
+	}
+	.medic-rescued li {
+		display: grid;
+		grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+		gap: 0.35rem 0.55rem;
+		align-items: baseline;
+		font-size: 0.8rem;
+	}
+	.medic-rescued li span:last-child,
+	.medic-crew li strong,
+	.medic-reasons li strong {
+		font-variant-numeric: tabular-nums;
+		opacity: 0.85;
+	}
+	.medic-footer {
+		font-size: 0.72rem;
+		opacity: 0.55;
+	}
+	@media (max-width: 640px) {
+		.medic-hero {
+			grid-template-columns: 1fr;
+		}
+		.medic-rescued li {
+			grid-template-columns: minmax(0, 1fr) auto;
+		}
+		.medic-rescued li span:nth-child(2) {
+			grid-column: 1 / -1;
+			opacity: 0.75;
+			font-size: 0.72rem;
 		}
 	}
 	@media (prefers-reduced-motion: reduce) {

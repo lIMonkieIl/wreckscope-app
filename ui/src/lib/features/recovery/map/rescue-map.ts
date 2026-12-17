@@ -1825,7 +1825,7 @@ export function mountRescueMap(
 		const pack = betweenRacePack;
 		if (!pack?.replay.length) return [];
 		const t =
-			betweenRaceSlide === 'podium'
+			betweenRaceSlide === 'podium' || betweenRaceSlide === 'medic'
 				? pack.replayDurationMs
 				: Math.min(playheadMs, pack.replayDurationMs);
 		const cars: RecoveryCar[] = [];
@@ -1863,7 +1863,7 @@ export function mountRescueMap(
 		const pack = betweenRacePack;
 		if (!pack) return;
 		const t =
-			betweenRaceSlide === 'podium'
+			betweenRaceSlide === 'podium' || betweenRaceSlide === 'medic'
 				? pack.replayDurationMs
 				: Math.min(playheadMs, pack.replayDurationMs);
 		// Rebuild each frame during replay so the trail follows the playhead.

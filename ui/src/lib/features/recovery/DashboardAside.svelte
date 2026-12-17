@@ -2,18 +2,8 @@
 	import { Popover, Portal } from '@skeletonlabs/skeleton-svelte';
 	import Incident from './Incident.svelte';
 	import { clock, gap } from './timingDisplay';
+	import type { MedicIncidentRecord } from './medicRaceStats';
 	import type { RecoveryCar, SpeedUnit, Standing } from './telemetry';
-
-	type IncidentRecord = {
-		id: string;
-		driver: string;
-		started: string;
-		state: 'caution' | 'alert';
-		score?: number;
-		factors?: RecoveryCar['scoreFactors'];
-		reason: string;
-		outcome: 'Active' | 'Cleared' | 'Session ended' | 'Unrecoverable' | 'False alarm';
-	};
 
 	let {
 		raceView,
@@ -40,7 +30,7 @@
 		raceView: boolean;
 		incidents: RecoveryCar[];
 		alerts: number;
-		incidentHistory: IncidentRecord[];
+		incidentHistory: MedicIncidentRecord[];
 		speedUnit: SpeedUnit;
 		currentLap: number;
 		raceLaps?: number;
@@ -54,7 +44,7 @@
 		driverStatuses: string[];
 		onFocusIncident: (slot: number) => void;
 		onDismiss: (id?: string) => void;
-		onMarkFalseAlarm: (entry: IncidentRecord) => void;
+		onMarkFalseAlarm: (entry: MedicIncidentRecord) => void;
 		onToggleFollow: (slot: number) => void;
 		onMarkMedic: (slot: number) => void;
 	} = $props();

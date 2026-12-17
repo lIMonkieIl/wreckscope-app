@@ -1,4 +1,11 @@
-import type { DetectionSettings, RaceDetails, Standing, TelemetrySnapshot } from './telemetry';
+import type {
+	DashboardView,
+	DetectionSettings,
+	RaceDetails,
+	Standing,
+	TelemetrySnapshot,
+} from './telemetry';
+import { packHasMedicCard, type MedicRaceStats } from './medicRaceStats';
 
 /** One timed pose sample for between-race replay (race-time ring buffer). */
 export type ReplaySample = {
@@ -36,6 +43,8 @@ export type BetweenRacePack = {
 	fastest?: Standing | null;
 	standings: Standing[];
 	race?: RaceDetails | null;
+	/** Medic-view once-slide stats (frozen at between-race). */
+	medicStats?: MedicRaceStats | null;
 };
 
 /** Loading-screen image from Go (data URL). */
@@ -61,19 +70,25 @@ export type BetweenRaceAssets = {
 export type BetweenRaceSlide =
 	| 'replay'
 	| 'podium'
+	| 'medic'
 	| 'screenshots'
 	| 'collage'
 	| 'artwall'
 	| 'gameart';
 
-/** Once-only after finish, then cycle forever (skip empty). */
+/** Once-only after finish, then cycle forever (skip empty). Race view uses podium; medic view uses medic. */
 export const BETWEEN_RACE_ONCE_SLIDES: BetweenRaceSlide[] = ['replay', 'podium'];
+export const BETWEEN_RACE_MEDIC_ONCE_SLIDES: BetweenRaceSlide[] = ['replay', 'medic'];
 export const BETWEEN_RACE_CYCLE_SLIDES: BetweenRaceSlide[] = [
 	'screenshots',
 	'collage',
 	'artwall',
 	'gameart',
 ];
+
+export function isMedicDashboardView(view?: DashboardView | string | null): boolean {
+	return view === 'recovery';
+}
 
 /** Max pose buffer so settings up to 60s still have samples. */
 export const POSE_BUFFER_MAX_MS = 60_000;
@@ -139,6 +154,7 @@ export function slideDurationMs(
 		case 'replay':
 			return replayWindowMs(settings);
 		case 'podium':
+		case 'medic':
 			return resultsSeconds(settings) * 1000;
 		default:
 			return slideshowSeconds(settings) * 1000;
@@ -233,12 +249,22 @@ export function packHasReplay(pack: BetweenRacePack | null | undefined): boolean
 	return !!pack?.replay.some((c) => c.samples.length >= 2);
 }
 
-/** Once slides with data, then cycle slides with assets (skip empty). */
-export function onceSlidesForPack(pack: BetweenRacePack | null | undefined): BetweenRaceSlide[] {
+/**
+ * Once slides with data. Medic/recovery view: replay → medic (no podium).
+ * Race view: replay → podium.
+ */
+export function onceSlidesForPack(
+	pack: BetweenRacePack | null | undefined,
+	view?: DashboardView | string | null,
+): BetweenRaceSlide[] {
 	if (!pack) return [];
 	const slides: BetweenRaceSlide[] = [];
 	if (packHasReplay(pack)) slides.push('replay');
-	if (packHasResultsCard(pack)) slides.push('podium');
+	if (isMedicDashboardView(view)) {
+		if (packHasMedicCard(pack.medicStats)) slides.push('medic');
+	} else if (packHasResultsCard(pack)) {
+		slides.push('podium');
+	}
 	return slides;
 }
 
@@ -261,8 +287,9 @@ export function cycleSlidesForAssets(
 export function slidesForPack(
 	pack: BetweenRacePack | null | undefined,
 	assets?: BetweenRaceAssets | null,
+	view?: DashboardView | string | null,
 ): BetweenRaceSlide[] {
-	const once = onceSlidesForPack(pack);
+	const once = onceSlidesForPack(pack, view);
 	const cycle = cycleSlidesForAssets(assets);
 	return [...once, ...cycle];
 }
@@ -283,8 +310,9 @@ export function advanceBetweenRacePlayback(
 	inCycle: boolean,
 	pack: BetweenRacePack | null | undefined,
 	assets: BetweenRaceAssets | null | undefined,
+	view?: DashboardView | string | null,
 ): BetweenRaceAdvance {
-	const once = onceSlidesForPack(pack);
+	const once = onceSlidesForPack(pack, view);
 	const cycle = cycleSlidesForAssets(assets);
 	if (!inCycle) {
 		const idx = once.indexOf(current);
@@ -350,6 +378,8 @@ export function slideTitle(slide: BetweenRaceSlide, replaySec = DEFAULT_REPLAY_S
 			return `Last ${replaySec} seconds`;
 		case 'podium':
 			return 'Results';
+		case 'medic':
+			return 'Medic results';
 		case 'screenshots':
 			return 'Screenshots';
 		case 'collage':
@@ -372,8 +402,9 @@ export function shouldShowBetweenRaceSlideshow(
 	race?: RaceDetails | null,
 	assets?: BetweenRaceAssets | null,
 	field?: { cars?: { length: number } | null; standings?: { length: number } | null },
+	view?: DashboardView | string | null,
 ): boolean {
-	if (!slidesForPack(pack, assets).length) return false;
+	if (!slidesForPack(pack, assets, view).length) return false;
 	if (
 		!isBetweenRaceMoment({
 			sessionRacing,

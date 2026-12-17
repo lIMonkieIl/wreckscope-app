@@ -198,6 +198,8 @@ export interface RecoveryCar extends Standing {
 	scoreFactors?: { label: string; points: number }[];
 	incidentId?: string;
 	incidentSince?: string;
+	/** From recovery engine; omitted when HideBots already filtered the feed. */
+	isBot?: boolean;
 }
 
 export interface RaceDetails {
